@@ -1,0 +1,1812 @@
+<!DOCTYPE html>
+<!--
+  TRAYECTO — clickable prototype: all your travel bookings in one place, for Indian travellers.
+
+  PROTOTYPE NOTES / ASSUMPTIONS (no PRD or company home page was supplied, so these are product decisions):
+  1. Scope is taken from the product idea discussed in chat: auto-import bookings from Indian OTAs
+     (MakeMyTrip, Goibibo, Cleartrip, EaseMyTrip, IRCTC, redBus, Booking.com) into one timeline,
+     plus a CRED-style money layer (refund tracking, cancellation deadlines, trip spend).
+  2. "Trayecto" (Spanish for "journey") is the chosen name. The brand palette is brown & beige (warm, travel-wallet feel): espresso brown, camel accent,
+     muted green for money/refunds. Tokens are CSS variables in :root.
+  3. Import methods in v1: Gmail connect (simulated), a personal forwarding address, and paste-an-SMS
+     (because Android limits SMS-reading permissions). Manual entry is the fallback.
+  4. Cancelling a booking is simulated. A real build would deep-link to the OTA, since OTAs own cancellation.
+  5. Alert rules assumed: web check-in opens 48h before a flight; "free cancellation ending" fires within 72h;
+     a refund is "delayed" once its expected date has passed.
+  6. All bookings, PNRs, hotels and amounts are fictional sample data. "Today" is fixed at 17 Nov 2026 for the demo.
+  7. Nothing is saved: refreshing the page resets the demo.
+-->
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trayecto – Prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
+<style>
+  /* ---------- Design tokens (all text/background pairs checked for WCAG AA 4.5:1) ---------- */
+  :root{
+    /* Brown & beige theme — every text/background pair checked for WCAG AA (lowest 5.1:1) */
+    --primary:#5C3D2E;        /* espresso brown — white text 9.7:1 */
+    --primary-dark:#3E2A1F;
+    --primary-soft:#EFE3D6;   /* light latte — brown text 7.7:1 */
+    --accent:#D9B88F;         /* camel — dark text 8.7:1, on brown 5.2:1 */
+    --accent-soft:#F6EBDD;
+    --secondary:#3F6B4A;      /* muted green for money & refunds — white text 6.2:1 */
+    --secondary-soft:#E4EDE2;
+    --danger:#B42318;
+    --danger-soft:#FDECEA;
+    --bg:#F5EFE6;             /* beige */
+    --surface:#FFFDF9;        /* warm white */
+    --ink:#2B1D14;            /* on beige 14.3:1 */
+    --muted:#6B5A4E;          /* on beige 5.8:1 */
+    --line:#E3D8CB;
+    --focus:#8B5A2B;          /* focus ring 5.1:1 on beige */
+    --radius:16px;
+    --shadow:0 1px 2px rgba(43,29,20,.06),0 4px 16px rgba(43,29,20,.07);
+    --font:'Plus Jakarta Sans',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{font-family:var(--font);background:var(--bg);color:var(--ink);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+  h1,h2,h3{line-height:1.25;margin:0}
+  h1{font-size:1.05rem;font-weight:800}
+  /* Compact type scale: 1.05rem titles/amounts · .875rem body · .72rem labels. Form fields stay 16px so phones don't zoom on tap. */
+  input,select,textarea{font-size:16px}
+  select.sortsel{font-size:0.875rem}
+  h2{font-size:1.05rem;font-weight:700}
+  h3{font-size:0.875rem;font-weight:700}
+  p{margin:0}
+  button,input,select,textarea{font:inherit;color:inherit}
+  a{color:var(--primary)}
+  .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+  .skip{position:absolute;left:-999px;top:8px;background:var(--ink);color:#fff;padding:10px 14px;border-radius:8px;z-index:100}
+  .skip:focus{left:8px}
+  :focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:8px}
+
+  /* ---------- Phone shell: full screen on a phone, framed device on a computer ---------- */
+  html,body{height:100%}
+  .device{position:relative;height:100vh;height:100dvh;width:100%;overflow:hidden;background:var(--bg);container-type:inline-size;container-name:app;transform:translateZ(0)}
+  .screen{height:100%;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch}
+  .statusbar,.frame-caption{display:none}
+  @media (min-width:600px), (hover:hover) and (pointer:fine){
+    body{background:radial-gradient(circle at 30% 20%,#6b4a37 0%,#24170f 70%);min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px 0}
+    .device{box-sizing:content-box;flex:none;width:430px;height:874px;border-radius:66px;border:11px solid #1a120c;box-shadow:0 0 0 2px #4a3a2e,0 30px 80px rgba(0,0,0,.5)}
+    .device .screen{height:calc(100% - 54px)}
+    .statusbar{display:flex;height:40px;align-items:center;justify-content:space-between;padding:6px 26px 0;font-size:0.8rem;font-weight:700;background:var(--bg);color:var(--ink);position:relative;z-index:30}
+    .statusbar .notch{position:absolute;left:50%;top:11px;transform:translateX(-50%);width:125px;height:37px;border-radius:20px;background:#000}
+    .statusbar{height:54px;box-sizing:border-box}
+    .frame-caption{display:block;color:#E8D9C7;font-size:0.8rem;font-weight:600}
+    .frame-caption a{color:#fff}
+  }
+  .device #root:has(.onb), .device #root:has(.onb) > *{height:100%}
+  .device .onb{background:linear-gradient(160deg,var(--primary) 0%,var(--primary-dark) 100%)}
+  /* ---------- Layout: bottom nav ---------- */
+  .app{display:flex;min-height:100%}
+  main{flex:1;min-width:0;padding:16px 16px 104px}
+  .wrap{max-width:880px;margin:0 auto}
+  .bottomnav{position:absolute;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--line);display:flex;justify-content:space-around;padding:6px 4px calc(6px + env(safe-area-inset-bottom));z-index:20}
+  .navbtn{flex:1;min-height:56px;min-width:44px;border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:0.72rem;font-weight:600;color:var(--muted);cursor:pointer;border-radius:12px;position:relative}
+  .navbtn svg{width:24px;height:24px}
+  .navbtn[aria-current="page"]{color:var(--primary)}
+  .navbtn[aria-current="page"]::after{content:"";position:absolute;top:2px;width:28px;height:3px;border-radius:3px;background:var(--primary)}
+  .navbtn.add .ico{background:var(--primary);color:#fff;border-radius:50%;width:40px;height:40px;display:grid;place-items:center}
+  .badge{position:absolute;top:6px;right:calc(50% - 22px);background:var(--danger);color:#fff;font-size:0.72rem;font-weight:700;min-width:18px;height:18px;border-radius:9px;display:grid;place-items:center;padding:0 4px}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:1.05rem;letter-spacing:-.01em}
+  .brand .mark{width:34px;height:34px;border-radius:10px;background:var(--accent);color:var(--ink);display:grid;place-items:center}
+
+  /* ---------- Components ---------- */
+  .topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
+  .topbar .brand{color:var(--primary)}
+  .userbar{margin-bottom:6px}
+  .savepill{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 12px;border-radius:999px;border:1px solid #B9CDB5;background:var(--secondary-soft);color:#2C4D35;font:inherit;font-size:0.8rem;font-weight:600;cursor:pointer;white-space:nowrap}
+  .savepill .amt{font-weight:800}
+  .savepill:hover{border-color:var(--secondary)}
+  .applogo{width:44px;height:44px;border-radius:12px;border:0;background:var(--accent);color:var(--ink);display:grid;place-items:center;cursor:pointer;flex-shrink:0;box-shadow:var(--shadow)}
+  .applogo svg{width:22px;height:22px}
+  .qgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0 4px}
+  .qtile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:76px;border:1px solid var(--line);border-radius:14px;background:var(--surface);font:inherit;font-weight:700;font-size:0.72rem;color:var(--ink);cursor:pointer;padding:8px 4px;text-align:center}
+  .qtile:hover{border-color:var(--primary)}
+  .qtile .pico{width:34px;height:34px}
+  .menu-h{font-size:0.72rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:16px 0 6px;font-weight:700}
+  .avatar{width:40px;height:40px;border-radius:50%;background:var(--accent);color:var(--ink);display:grid;place-items:center;font-weight:800;font-size:1.05rem;flex-shrink:0}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px}
+  .stack{display:flex;flex-direction:column;gap:12px}
+  .row{display:flex;align-items:center;gap:10px}
+  .row > svg{flex-shrink:0}
+  .between{justify-content:space-between}
+  .muted{color:var(--muted)}
+  .small{font-size:0.8rem}
+  .xs{font-size:0.72rem}
+  .bold{font-weight:700}
+  .btn{min-height:44px;padding:10px 18px;border-radius:12px;border:1px solid transparent;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;font-size:0.875rem}
+  .btn-primary{background:var(--primary);color:#fff}
+  .btn-primary:hover{background:var(--primary-dark)}
+  .btn-accent{background:var(--accent);color:var(--ink)}
+  .btn-ghost{background:var(--surface);border-color:var(--line);color:var(--ink)}
+  .btn-ghost:hover{border-color:var(--primary)}
+  .btn-danger{background:var(--danger);color:#fff}
+  .btn-teal{background:var(--secondary);color:#fff}
+  .btn-link{background:none;border:0;color:var(--primary);font-weight:700;min-height:44px;padding:0 6px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+  .btn[disabled]{opacity:.55;cursor:not-allowed}
+  .btn-block{width:100%}
+  .iconbtn{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--surface);display:grid;place-items:center;cursor:pointer}
+  .chip{min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--line);background:var(--surface);font-weight:600;cursor:pointer;white-space:nowrap;font-size:0.875rem}
+  .chip[aria-pressed="true"]{background:var(--primary);color:#fff;border-color:var(--primary)}
+  .chips{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 6px;scrollbar-width:none}
+  .tag{display:inline-flex;align-items:center;gap:4px;font-size:0.72rem;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--primary-soft);color:var(--primary)}
+  .tag.warn{background:var(--accent-soft);color:#7A4A00}
+  .tag.teal{background:var(--secondary-soft);color:var(--secondary)}
+  .tag.red{background:var(--danger-soft);color:var(--danger)}
+  .tag.grey{background:#EEE7DE;color:var(--muted)}
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:18px}
+  .stats{gap:8px}
+  .stat{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 10px;text-align:left;cursor:pointer;min-height:44px;display:flex;flex-direction:column;justify-content:center}
+  .stat:hover{border-color:var(--primary)}
+  .stat .num{font-size:1.05rem;font-weight:800;display:block;line-height:1.2;white-space:nowrap}
+  .stat .lbl{font-size:0.72rem;color:var(--muted);font-weight:600;white-space:nowrap}
+  .stat.hero{background:var(--primary);color:#fff;border-color:var(--primary)}
+  .stat.hero .lbl{color:#E8D9C7}
+  .search{position:relative;margin-bottom:12px}
+  .sortbar{margin-top:8px}
+  .sortbtn{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);font:inherit;font-weight:700;color:var(--ink);cursor:pointer}
+  .sortopt{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:52px;border:0;border-bottom:1px solid var(--line);background:none;font:inherit;font-weight:600;color:var(--ink);text-align:left;cursor:pointer;padding:0 4px}
+  .sortopt:last-child{border-bottom:0}
+  .sortsel{min-height:44px;border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:0 10px;font-weight:600;font-size:0.8rem;color:var(--ink)}
+  .search input{width:100%;min-height:48px;border:1px solid var(--line);border-radius:12px;padding:0 14px 0 44px;background:var(--surface)}
+  .search svg{position:absolute;left:14px;top:50%;transform:translateY(-50%);width:20px;height:20px;color:var(--muted)}
+  .trip{margin-top:22px}
+  .trip-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:10px}
+  .bk{display:flex;gap:14px;align-items:flex-start;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:14px;cursor:pointer;box-shadow:var(--shadow)}
+  .bk:hover{border-color:var(--primary)}
+  .bk + .bk{margin-top:10px}
+  .swipe{position:relative;overflow:hidden;border-radius:var(--radius);margin-top:10px;touch-action:pan-y}
+  .swipe:first-of-type{margin-top:0}
+  .swipe .bk{position:relative;z-index:1;transition:transform .2s ease;will-change:transform}
+  .swipe.dragging .bk{transition:none}
+  .swipe-actions{position:absolute;inset:1px 1px 1px auto;display:flex;width:86px;border-radius:0 var(--radius) var(--radius) 0;overflow:hidden;opacity:0;transition:opacity .15s}
+  .swipe.open .swipe-actions,.swipe.dragging .swipe-actions,.swipe-actions:focus-within{opacity:1}
+  .swipe-actions.two{width:172px}
+  .sa{flex:1;border:0;color:#fff;font-weight:700;font-size:0.8rem;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:pointer;min-width:44px}
+  .sa.cancel{background:#B45309}
+  .sa.delete{background:var(--danger)}
+  .sa:focus-visible{outline-offset:-4px}
+  .opt-group{border:0;padding:0;margin:0 0 14px}
+  .opt-group legend{font-weight:700;margin-bottom:8px;font-size:0.875rem}
+  .opt-row{display:flex;flex-wrap:wrap;gap:8px}
+  .radio-chip{position:relative}
+  .radio-chip input{position:absolute;opacity:0;width:1px;height:1px}
+  .radio-chip span{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:999px;font-weight:600;cursor:pointer;background:var(--surface)}
+  .radio-chip input:checked + span{background:var(--primary);color:#fff;border-color:var(--primary)}
+  .radio-chip input:focus-visible + span{outline:3px solid var(--focus);outline-offset:2px}
+  .bd{width:100%;border-collapse:collapse;margin:8px 0}
+  .bd td{padding:7px 0;border-bottom:1px solid var(--line)}
+  .bd td:last-child{text-align:right;font-weight:700;white-space:nowrap;padding-left:10px}
+  .bd tr.total td{border-bottom:0;font-size:1.05rem;color:var(--secondary)}
+  .bk .ti{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;flex-shrink:0}
+  .ti.flight{background:var(--primary-soft);color:var(--primary)}
+  .ti.hotel{background:var(--accent-soft);color:#7A4A00}
+  .ti.train{background:var(--secondary-soft);color:var(--secondary)}
+  .ti.bus{background:#F3E6DA;color:#8A4B1F}
+  .bk .ti svg{width:22px;height:22px}
+  .bk .body{flex:1;min-width:0}
+  .bk .t{font-weight:700}
+  .bk .route{font-size:1.05rem;font-weight:800;letter-spacing:-.01em}
+  .bk .meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .bk .right{text-align:right;flex-shrink:0}
+  .empty{text-align:center;padding:40px 16px}
+  .grid2{display:grid;gap:12px}
+  .kv dt{font-size:0.72rem;color:var(--muted);font-weight:600}
+  .kv dd{margin:0 0 12px;font-weight:700}
+  .kv{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;margin:0}
+  .hero-card{background:var(--primary);color:#fff;border-radius:20px;padding:20px}
+  .hero-card .muted{color:#E8D9C7}
+  .route-big{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:14px 0}
+  .route-big .code{font-size:1.05rem;font-weight:800;line-height:1}
+  .route-big .line{flex:1;border-top:2px dashed rgba(255,255,255,.45);position:relative}
+  .pnr-box{background:rgba(255,255,255,.12);border-radius:12px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+  .pnr-box .iconbtn{background:#fff;color:var(--primary);border:0}
+  .actions{display:flex;flex-wrap:wrap;gap:10px}
+  .steps{list-style:none;margin:12px 0 0;padding:0;display:flex;gap:4px}
+  .steps li{flex:1;font-size:0.72rem;font-weight:600;color:var(--muted)}
+  .steps li::before{content:"";display:block;height:6px;border-radius:3px;background:var(--line);margin-bottom:6px}
+  .steps li.done{color:var(--secondary)}
+  .steps li.done::before{background:var(--secondary)}
+  .steps li.late::before{background:var(--danger)}
+  .steps li.late{color:var(--danger)}
+  form .field{display:flex;flex-direction:column;gap:6px}
+  label{font-weight:600;font-size:0.875rem}
+  .field input,.field select,.field textarea{min-height:48px;border:1px solid #8E7B6B;border-radius:12px;padding:10px 12px;background:var(--surface);width:100%}
+  .field textarea{min-height:110px;resize:vertical}
+  .field [aria-invalid="true"]{border-color:var(--danger);border-width:2px}
+  .err{color:var(--danger);font-size:0.8rem;font-weight:600}
+  .hint{color:var(--muted);font-size:0.8rem}
+  .tabs{display:flex;gap:6px;background:#EAE0D3;padding:4px;border-radius:14px;margin-bottom:16px}
+  .tabs button{flex:1;min-height:44px;border:0;border-radius:10px;background:none;font-weight:700;cursor:pointer;color:var(--muted);font-size:0.875rem}
+  .tabs button[aria-selected="true"]{background:var(--surface);color:var(--primary);box-shadow:var(--shadow)}
+  .alert-item{display:flex;gap:12px;align-items:flex-start}
+  .alert-item .dot{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;flex-shrink:0}
+  .alert-item .dot svg{width:22px;height:22px}
+  .toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;border-bottom:1px solid var(--line)}
+  .toggle:last-child{border-bottom:0}
+  .switch{width:52px;height:32px;border-radius:16px;border:0;background:#9C8A7A;position:relative;cursor:pointer;flex-shrink:0}
+  .switch::after{content:"";position:absolute;left:4px;top:4px;width:24px;height:24px;border-radius:50%;background:#fff;transition:left .15s}
+  .switch[aria-checked="true"]{background:var(--secondary)}
+  .switch[aria-checked="true"]::after{left:24px}
+  .src{display:flex;align-items:center;gap:12px;min-height:56px;border-bottom:1px solid var(--line)}
+  .src:last-child{border-bottom:0}
+  .logo{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;font-weight:800;font-size:0.72rem;color:#fff;flex-shrink:0}
+  /* Onboarding */
+  .onb{min-height:100%;display:grid;place-items:center;padding:24px 16px}
+  .onb .panel{background:var(--surface);border-radius:24px;max-width:460px;width:100%;padding:28px 22px}
+  .onb .brand{color:var(--primary);margin-bottom:18px}
+  .opt{display:flex;gap:14px;align-items:center;width:100%;text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:14px;padding:14px;cursor:pointer;min-height:64px}
+  .opt:hover{border-color:var(--primary)}
+  .opt + .opt{margin-top:10px}
+  .progress{height:8px;background:var(--primary-soft);border-radius:4px;overflow:hidden}
+  .progress span{display:block;height:100%;background:var(--accent);width:0;transition:width .35s}
+  .scanlist{list-style:none;padding:0;margin:16px 0 0}
+  .scanlist li{display:flex;justify-content:space-between;min-height:40px;align-items:center;border-bottom:1px solid var(--line);font-size:0.875rem}
+  /* Dialog + toast */
+  .scrim{position:absolute;inset:0;background:rgba(20,20,40,.55);display:grid;place-items:end center;z-index:50;padding:0}
+  .dialog{background:var(--surface);width:100%;max-width:460px;border-radius:20px 20px 0 0;padding:22px 20px calc(22px + env(safe-area-inset-bottom))}
+  .toast{position:absolute;left:50%;transform:translateX(-50%);bottom:92px;background:var(--ink);color:#fff;padding:12px 18px;border-radius:12px;font-weight:600;z-index:60;max-width:calc(100% - 32px);box-shadow:var(--shadow)}
+  /* Today hero card */
+  .today{background:linear-gradient(135deg,var(--primary) 0%,var(--primary-dark) 100%);color:#fff;border-radius:22px;padding:20px;margin-bottom:16px;box-shadow:0 8px 28px rgba(92,61,46,.28)}
+  .today .eyebrow{display:inline-flex;align-items:center;gap:6px;background:var(--accent);color:var(--ink);font-weight:800;font-size:0.72rem;padding:4px 10px;border-radius:999px;letter-spacing:.04em;text-transform:uppercase}
+  .today .muted{color:#E8D9C7}
+  .today .codes{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:16px 0 6px}
+  .today .code{font-size:1.05rem;font-weight:800;line-height:1;letter-spacing:-.02em}
+  .today .plane{flex:1;display:flex;align-items:center;gap:6px;color:#E8D9C7}
+  .today .plane::before,.today .plane::after{content:"";flex:1;border-top:2px dashed rgba(255,255,255,.4)}
+  .today .plane svg{width:24px;height:24px;transform:rotate(45deg)}
+  .today .facts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:16px 0}
+  .today .fact{background:rgba(255,255,255,.1);border-radius:12px;padding:10px}
+  .today .fact .v{font-weight:800;font-size:1.05rem}
+  .today .fact .k{font-size:0.72rem;color:#E8D9C7;font-weight:600}
+  .today .countdown{font-size:1.05rem;font-weight:800}
+  .today .btn-ghost{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.35);color:#fff}
+  .today .btn-ghost:hover{border-color:#fff}
+  .today-more{display:flex;align-items:center;gap:10px;margin-top:14px;padding-top:14px;border-top:1px solid rgba(255,255,255,.2)}
+  .today .eyebrow{white-space:nowrap}
+  @container app (max-width:560px){.today .facts{grid-template-columns:1fr 1fr}.today .fact:first-child{grid-column:1 / -1}}
+  @container app (max-width:380px){.today .code{font-size:1.05rem}}
+  .today.compact{display:flex;flex-direction:column;gap:10px;width:100%;text-align:left;border:0;cursor:pointer;padding:16px 18px;font:inherit;color:#fff;margin-bottom:16px}
+  .today.compact:active{transform:scale(.99)}
+  .tc-route{font-size:1.05rem;font-weight:800;letter-spacing:-.01em;line-height:1.1}
+  .tc-route.stay{font-size:1.05rem;line-height:1.25}
+  .tc-facts{display:flex;align-items:center;gap:22px;width:100%}
+  .tc-facts .k{display:block;font-size:0.72rem;color:#E8D9C7;font-weight:600}
+  .tc-facts .v{display:block;font-weight:800;font-size:1.05rem;letter-spacing:.03em;white-space:nowrap}
+  .tc-go{margin-left:auto;width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,.14);display:grid;place-items:center;transform:scaleX(-1)}
+  .today-wrap{margin-bottom:16px}
+  .today-track{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding-bottom:4px}
+  .today-track::-webkit-scrollbar{display:none}
+  .today-track > .today{flex:0 0 calc(100% - 28px);scroll-snap-align:start;margin-bottom:0}
+  .today-track > .today .actions{margin-top:auto}
+  .today-wrap .iconbtn[disabled]{opacity:.4;cursor:not-allowed}
+  .dots{display:flex;justify-content:center;gap:4px;margin-top:6px}
+  .dots .dot{width:44px;height:28px;border:0;background:none;cursor:pointer;display:grid;place-items:center;padding:0}
+  .dots .dot::before{content:"";width:8px;height:8px;border-radius:4px;background:#9C8A7A;transition:width .2s}
+  .dots .dot[aria-current="true"]::before{width:24px;background:var(--primary)}
+  /* Boarding pass */
+  .dialog.wide{max-width:420px}
+  .dialog{max-height:92vh;overflow-y:auto}
+  .bp{border-radius:18px;overflow:hidden;border:1px solid var(--line);background:#fff}
+  .bp-top{background:var(--primary);color:#fff;padding:16px 18px}
+  .bp-top .air{font-weight:800;font-size:0.875rem;display:flex;justify-content:space-between;gap:8px}
+  .bp-route{display:flex;justify-content:space-between;align-items:flex-end;margin-top:12px}
+  .bp-route .c{font-size:1.05rem;font-weight:800;line-height:1}
+  .bp-route .n{font-size:0.72rem;color:#E8D9C7}
+  .bp-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px 8px;padding:16px 14px}
+  .bp-grid .k{font-size:0.72rem;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+  .bp-grid .v{font-weight:800;white-space:nowrap;font-size:0.875rem}
+  .bp-grid .big .v{font-size:1.05rem;color:var(--primary);white-space:nowrap}
+  .bp-tear{position:relative;border-top:2px dashed var(--line);margin:0 14px}
+  .bp-tear::before,.bp-tear::after{content:"";position:absolute;top:-11px;width:20px;height:20px;border-radius:50%;background:var(--surface);border:1px solid var(--line)}
+  .bp-tear::before{left:-25px}.bp-tear::after{right:-25px}
+  .bp-code{padding:16px 18px 18px;text-align:center}
+  .bp-code svg{width:168px;height:168px;display:block;margin:0 auto}
+  .bp-img{width:100%;border-radius:14px;border:1px solid var(--line);display:block}
+  /* Spending analysis */
+  .donut-wrap{display:flex;flex-direction:column;align-items:center;gap:16px}
+  .donut-wrap .legend{width:100%}
+  .legend .xs{white-space:nowrap}
+  .donut{width:140px;height:140px;border-radius:50%;flex-shrink:0;position:relative}
+  .donut::after{content:"";position:absolute;inset:24px;border-radius:50%;background:var(--surface)}
+  .donut .mid{position:absolute;inset:0;display:grid;place-items:center;z-index:1;text-align:center;font-weight:800;font-size:0.875rem;line-height:1.2}
+  .legend{list-style:none;margin:0;padding:0;flex:1;display:flex;flex-direction:column;gap:8px}
+  .legend li{display:flex;align-items:center;gap:8px;font-size:0.8rem}
+  .sw{width:12px;height:12px;border-radius:3px;flex-shrink:0}
+  .barrow{display:block;width:100%;text-align:left;background:none;border:0;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer;font:inherit;color:inherit;min-height:44px}
+  .barrow:last-child{border-bottom:0}
+  .barrow .top{display:flex;justify-content:space-between;gap:10px;margin-bottom:6px}
+  .bar{display:block;height:8px;border-radius:4px;background:var(--primary-soft);overflow:hidden}
+  .bar span{display:block;height:100%;border-radius:4px}
+  .insight{display:flex;gap:10px;align-items:flex-start;padding:12px;border-radius:12px;background:var(--secondary-soft);color:#2C4D35;font-size:0.8rem}
+  /* Cheaper now */
+  .savebanner{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:1px solid #B9CDB5;background:var(--secondary-soft);color:#2C4D35;border-radius:14px;padding:10px 14px;margin:0 0 12px;font:inherit;cursor:pointer;min-height:56px}
+  .savebanner.done{cursor:default}
+  .savebanner .ico{width:36px;height:36px;border-radius:10px;background:var(--secondary);color:#fff;display:grid;place-items:center;flex-shrink:0}
+  .savebanner .ico svg{width:20px;height:20px}
+  .card.cheaper{border:2px solid var(--secondary)}
+  .cmp{display:flex;align-items:center;gap:10px;margin:14px 0;background:var(--bg);border-radius:12px;padding:12px}
+  .cmp > div:not(.arrow){flex:1;display:flex;flex-direction:column}
+  .cmp .was{font-weight:800;font-size:1.05rem;text-decoration:line-through;color:var(--muted)}
+  .cmp .now{font-weight:800;font-size:1.05rem;color:var(--secondary)}
+  .cmp .arrow{font-weight:800;color:var(--muted)}
+  .steps-list{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
+  /* Profile */
+  .avatar.lg{width:56px;height:56px;font-size:1.05rem}
+  .pstats{display:flex;justify-content:space-between;margin-top:14px;padding-top:12px;border-top:1px solid var(--line);font-size:0.8rem;color:var(--muted)}
+  .pstats strong{color:var(--ink)}
+  .psec{font-size:0.8rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:20px 4px 8px}
+  .plist{padding:4px 14px}
+  .prow{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;background:none;border:0;border-bottom:1px solid var(--line);text-align:left;font:inherit;color:inherit;cursor:pointer;padding:8px 0}
+  .prow:last-child{border-bottom:0}
+  .pico{width:36px;height:36px;border-radius:10px;background:var(--primary-soft);color:var(--primary);display:grid;place-items:center;flex-shrink:0}
+  .pico svg{width:18px;height:18px}
+  .chev{color:var(--muted);font-size:1.05rem}
+  .faq{border-bottom:1px solid var(--line)}
+  .faq:last-child{border-bottom:0}
+  .faq summary{min-height:52px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:600;cursor:pointer;list-style:none}
+  .faq summary::-webkit-details-marker{display:none}
+  .faq summary::after{content:"+";font-size:1.05rem;color:var(--muted)}
+  .faq[open] summary::after{content:"−"}
+  .faq p{padding:0 0 12px}
+  /* Price watch */
+  .pw-sum{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .pw-box{border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:2px}
+  .pw-box .v{font-weight:800;font-size:1.05rem}
+  .pw-box.down{background:var(--secondary);color:#fff}
+  .pw-box.up{background:var(--primary);color:#fff}
+  .pw-box .xs{color:inherit;opacity:.9}
+  .pw-row{display:block;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:14px;font:inherit;color:inherit;cursor:pointer;box-shadow:var(--shadow)}
+  .pw-row:hover{border-color:var(--primary)}
+  .pw-chg{font-weight:800;font-size:0.8rem;padding:3px 8px;border-radius:999px;white-space:nowrap}
+  .pw-chg.down{background:var(--secondary-soft);color:#2C4D35}
+  .pw-chg.up{background:var(--primary-soft);color:var(--primary)}
+  .pw-chg.same{background:#EEE7DE;color:var(--muted)}
+  .pw-prices{display:flex;gap:16px}
+  .pw-prices .xs{white-space:nowrap}
+  .pw-row .ti svg{width:20px;height:20px}
+  .pw-prices > span{display:flex;flex-direction:column}
+  .ti.alertred{background:var(--danger-soft);color:var(--danger)}
+  .tc-delay{background:var(--danger);color:#fff;font-weight:800;font-size:0.72rem;padding:3px 9px;border-radius:999px}
+  .card.chg{border:2px solid var(--accent)}
+  .card.chg.red{border-color:var(--danger)}
+  .drawer-scrim{position:absolute;inset:0;z-index:50;background:rgba(43,29,20,0);transition:background .2s}
+  .drawer-scrim.open{background:rgba(43,29,20,.45)}
+  .drawer{position:absolute;top:0;bottom:0;left:0;width:50%;min-width:190px;background:var(--surface);padding:calc(16px + env(safe-area-inset-top)) 10px 16px;display:flex;flex-direction:column;transform:translateX(-100%);transition:transform .22s ease;box-shadow:4px 0 24px rgba(43,29,20,.2);overflow-y:auto}
+  .drawer-scrim.open .drawer{transform:none}
+  .drow{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:48px;padding:0 8px;border:0;border-bottom:1px solid var(--line);background:none;font:inherit;font-weight:600;color:var(--ink);text-align:left;cursor:pointer;border-radius:8px}
+  .drow:hover{background:var(--primary-soft)}
+  .drow span:last-child{color:var(--muted);font-size:1.05rem}
+  @media (prefers-reduced-motion:reduce){.drawer,.drawer-scrim{transition:none}}
+  .dropzone{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:150px;border:2px dashed #C9B8A6;border-radius:16px;background:var(--bg);cursor:pointer;text-align:center;padding:16px}
+  .dropzone:hover,.dropzone.over{border-color:var(--primary);background:var(--primary-soft)}
+  #docfile:focus-visible + p, .dropzone:focus-within{outline:3px solid var(--focus);outline-offset:2px}
+  .back{display:inline-flex;align-items:center;gap:6px;margin-bottom:12px}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="device" id="device">
+  <div class="statusbar" aria-hidden="true"><span>8:00</span><span class="notch"></span><span>5G ▮▮▮ 82%</span></div>
+  <div class="screen" id="screen"><div id="root"></div></div>
+</div>
+<p class="frame-caption">Trayecto prototype · mobile view · by Priya Kumari</p>
+<div id="live" class="sr-only" aria-live="polite"></div>
+<input type="file" id="bpfile" accept="image/*,application/pdf" hidden aria-label="Upload boarding pass">
+
+<script>
+/* ======================= Icons ======================= */
+const I = {
+  flight:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/></svg>',
+  hotel:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21V7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14"/><path d="M3 21h18M8 9h2M14 9h2M8 13h2M14 13h2M10 21v-4h4v4"/></svg>',
+  train:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="14" rx="3"/><path d="M4 11h16M12 3v8M8 21l2-4M16 21l-2-4"/><circle cx="8.5" cy="14" r=".5"/><circle cx="15.5" cy="14" r=".5"/></svg>',
+  bus:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6v6M15 6v6M2 12h19.6M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3"/><circle cx="7" cy="18" r="2"/><path d="M9 18h5"/><circle cx="16" cy="18" r="2"/></svg>',
+  trips:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
+  rupee:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12M6 8h12M6 13l8.5 8M6 13h3a5 5 0 0 0 0-10"/></svg>',
+  plus:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+  bell:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>',
+  user:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
+  search:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>',
+  copy:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>',
+  back:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>',
+  mail:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></svg>',
+  fwd:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 17 5-5-5-5"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/></svg>',
+  sms:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+  check:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+  clock:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  ticket:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2M13 17v2M13 11v2"/></svg>',
+  trash:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg>',
+  sort:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h13M3 12h9M3 18h5M17 8V20M14 17l3 3 3-3"/></svg>',
+  trend:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l5-5 4 3 8-8"/><path d="M15 7h5v5"/></svg>',
+  pie:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/></svg>',
+  pin:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>',
+};
+const logo = I.trips.replace('aria-hidden="true"','aria-hidden="true" width="20" height="20"');
+
+/* ======================= Sample data (fictional) ======================= */
+const TODAY = new Date('2026-11-17T20:00:00+05:30');
+const SOURCES = {
+  MakeMyTrip:{c:'#C8102E',s:'MMT'}, Goibibo:{c:'#1F5FBF',s:'GI'}, Cleartrip:{c:'#B44100',s:'CT'},
+  EaseMyTrip:{c:'#1557A0',s:'EMT'}, IRCTC:{c:'#1E3A8A',s:'IR'}, redBus:{c:'#B3122A',s:'RB'},
+  'Booking.com':{c:'#003580',s:'B.'}, Airbnb:{c:'#C2364A',s:'Ab'}, Manual:{c:'#55576B',s:'ME'}
+};
+let seq = 100;
+const state = {
+  view:'onboarding', detailId:null, filter:'all', query:'', refundTab:'pending', addTab:'forward',
+  gmailConnected:false, prefs:{checkin:true, cancel:true, refund:true, cheaper:true, schedule:true, daily:false}, acked:new Set(), saved:0, dismissedDeals:new Set(),
+  dismissed:new Set(), todayIdx:0, user:{name:'Priya K', mobile:'9845012345', email:'priya.k@gmail.com'},
+  bookings:[
+    {id:'b0',watch:{now:7890,site:'Cleartrip',hist:[5640,5900,6200,6100,6800,7400,7890]},trip:'Mumbai',type:'flight',source:'Cleartrip',title:'IndiGo 6E 5138',from:'BLR',to:'BOM',fromCity:'Bengaluru',toCity:'Mumbai',origStart:'2026-11-17T22:15',start:'2026-11-17T22:55',end:'2026-11-18T00:35',change:{kind:'delay',mins:40,src:'IndiGo SMS',at:'15 min ago'},ref:'T8WN4C',price:5640,refundIfCancel:1500,freeCancelUntil:null,extra:{'Terminal':'T1 (departure)','Passengers':'1 adult','Baggage':'15 kg check-in','Seat':'12A'},status:'upcoming',checkedIn:false},
+    {id:'b0h',watch:{now:11200,site:'MakeMyTrip',hist:[9800,9800,10200,10500,10900,11200,11200]},trip:'Mumbai',type:'hotel',source:'MakeMyTrip',title:'Harbourline Business Hotel',fromCity:'Andheri East, Mumbai',start:'2026-11-17T14:00',end:'2026-11-19T12:00',ref:'NH7019928314',price:9800,refundIfCancel:0,freeCancelUntil:null,address:'Near Marol Metro Station, Andheri East, Mumbai 400059',extra:{'Room':'Executive, 1 guest','Nights':'2','Meals':'Breakfast included'},status:'upcoming'},
+    {id:'b1',watch:{now:6410,site:'MakeMyTrip',hist:[4862,5100,5050,5600,5900,6200,6410]},trip:'Goa',type:'flight',source:'MakeMyTrip',title:'IndiGo 6E 5312',from:'BLR',to:'GOI',fromCity:'Bengaluru',toCity:'Goa (Mopa)',origStart:'2026-11-19T06:10',start:'2026-11-19T07:05',end:'2026-11-19T08:15',change:{kind:'resched',mins:55,src:'IndiGo email',at:'2 hours ago'},ref:'K7QX2P',price:4862,refundIfCancel:3200,freeCancelUntil:null,extra:{'Passengers':'2 adults','Baggage':'15 kg check-in','Seat':'14C, 14D'},status:'upcoming',checkedIn:false},
+    {id:'b2',watch:{now:13200,site:'MakeMyTrip',hist:[14400,14400,14100,13900,13600,13400,13200]},trip:'Goa',type:'hotel',source:'Goibibo',title:'Casa Mar Stays, Candolim',fromCity:'Candolim, North Goa',start:'2026-11-19T14:00',end:'2026-11-22T11:00',ref:'GOHT8841927',price:14400,refundIfCancel:14400,freeCancelUntil:'2026-11-18T12:00',cheaper:{site:'MakeMyTrip',price:13200,checked:'12 min ago',newCancel:'2026-11-18T18:00'},address:'Near Candolim Beach Road, Candolim, Goa 403515',extra:{'Room':'Deluxe, 2 guests','Nights':'3','Meals':'Breakfast included'},status:'upcoming'},
+    {id:'b3',watch:{now:4980,site:'Cleartrip',hist:[5210,5350,5300,5150,5100,5020,4980]},trip:'Goa',type:'flight',source:'Cleartrip',title:'Air India Express IX 1238',from:'GOI',to:'BLR',fromCity:'Goa (Mopa)',toCity:'Bengaluru',start:'2026-11-22T19:45',end:'2026-11-22T21:00',ref:'R2MZ9D',price:5210,refundIfCancel:2950,freeCancelUntil:null,extra:{'Passengers':'2 adults','Baggage':'15 kg check-in'},status:'upcoming',checkedIn:false},
+    {id:'b7',watch:{now:420,site:'redBus',hist:[420,420,420,420,420,420,420]},trip:'Mysuru',type:'bus',source:'redBus',title:'KSRTC Airavat Club Class',from:'BLR',to:'MYS',fromCity:'Bengaluru (Satellite Stand)',toCity:'Mysuru',origStart:'2026-11-29T07:00',start:'2026-11-29T07:30',end:'2026-11-29T10:45',change:{kind:'resched',mins:30,src:'redBus SMS',at:'yesterday',note:'Boarding point is the same.'},ref:'TS9K2814',price:420,refundIfCancel:340,freeCancelUntil:'2026-11-28T19:00',extra:{'Seat':'14 (window)','Boarding':'Satellite Bus Stand, Mysore Rd'},status:'upcoming'},
+    {id:'b16',watch:{now:5600,site:'Airbnb',hist:[5400,5400,5500,5500,5600,5600,5600]},trip:'Mysuru',type:'hotel',source:'Airbnb',title:'Garden cottage near Chamundi Hills',fromCity:'Mysuru',start:'2026-11-29T14:00',end:'2026-11-30T11:00',ref:'HMQ4K8T2ZP',price:5400,refundIfCancel:5400,freeCancelUntil:'2026-11-24T14:00',address:'Exact address shared by the host 48 hours before check-in',extra:{'Type':'Entire home · Airbnb','Host':'Meera','Guests':'2','Check-in':'Self check-in with lockbox','Cancellation policy':'Moderate'},status:'upcoming'},
+    {id:'b4',watch:{now:7350,site:'EaseMyTrip',hist:[6140,6140,6300,6550,6800,7100,7350]},trip:'Jaipur',type:'flight',source:'EaseMyTrip',title:'Akasa Air QP 1347',from:'BLR',to:'DEL',fromCity:'Bengaluru',toCity:'New Delhi',start:'2026-12-12T08:30',end:'2026-12-12T11:15',change:{kind:'opcancel',src:'Akasa Air email',at:'1 hour ago'},ref:'AQ4T7N',price:6140,refundIfCancel:3900,freeCancelUntil:null,extra:{'Passengers':'1 adult','Baggage':'15 kg check-in'},status:'upcoming',checkedIn:false},
+    {id:'b5',watch:{now:1125,site:'IRCTC',fixed:true,hist:[1125,1125,1125,1125,1125,1125,1125]},trip:'Jaipur',type:'train',source:'IRCTC',title:'12015 Ajmer Shatabdi',from:'NDLS',to:'JP',fromCity:'New Delhi',toCity:'Jaipur',start:'2026-12-13T06:10',end:'2026-12-13T10:35',ref:'4521873960',price:1125,refundIfCancel:885,freeCancelUntil:null,extra:{'Class':'CC','Coach / Seat':'C4 / 42','Status':'Confirmed (CNF)'},status:'upcoming'},
+    {id:'b6',watch:{now:7950,site:'Booking.com',hist:[8700,8650,8500,8400,8200,8050,7950]},trip:'Jaipur',type:'hotel',source:'MakeMyTrip',title:'Haveli Rang Niwas, Jaipur',fromCity:'C-Scheme, Jaipur',start:'2026-12-13T12:00',end:'2026-12-16T11:00',ref:'NH7012345588',price:8700,refundIfCancel:8700,freeCancelUntil:'2026-12-10T23:59',cheaper:{site:'Booking.com',price:7950,checked:'1 hour ago',newCancel:'2026-12-11T23:59'},address:'C-Scheme, Jaipur, Rajasthan 302001',extra:{'Room':'Heritage room, 2 guests','Nights':'3'},status:'upcoming'},
+    {id:'b8',trip:'Hyderabad',type:'flight',source:'Goibibo',title:'SpiceJet SG 482',from:'BLR',to:'HYD',fromCity:'Bengaluru',toCity:'Hyderabad',start:'2026-11-05T09:20',end:'2026-11-05T10:35',ref:'SJ8XK2',price:4610,status:'cancelled',extra:{}},
+    {id:'b9',trip:'Hyderabad',type:'hotel',source:'Booking.com',title:'Lakeview Suites, Gachibowli',fromCity:'Gachibowli, Hyderabad',start:'2026-11-05T13:00',end:'2026-11-06T11:00',ref:'5528190334',price:2150,status:'cancelled',extra:{}},
+    {id:'b11',trip:'Chennai',type:'flight',source:'Goibibo',title:'IndiGo 6E 6011',from:'BLR',to:'MAA',fromCity:'Bengaluru',toCity:'Chennai',start:'2026-09-04T07:40',end:'2026-09-04T08:45',ref:'C2RD7M',price:3120,status:'completed',extra:{'Seat':'9C'}},
+    {id:'b12',trip:'Chennai',type:'hotel',source:'MakeMyTrip',title:'Marina Bay Residency',fromCity:'Mylapore, Chennai',start:'2026-09-04T12:00',end:'2026-09-06T11:00',ref:'NH7011826400',price:7400,status:'completed',extra:{'Room':'Deluxe, 1 guest','Nights':'2'}},
+    {id:'b13',trip:'Chennai',type:'train',source:'IRCTC',title:'12007 Chennai Shatabdi',from:'MAS',to:'SBC',fromCity:'Chennai Central',toCity:'Bengaluru',start:'2026-09-06T06:00',end:'2026-09-06T11:00',ref:'4419036275',price:1015,status:'completed',extra:{'Class':'CC','Coach / Seat':'C2 / 18'}},
+    {id:'b14',trip:'Coorg',type:'bus',source:'redBus',title:'KSRTC Airavat',from:'BLR',to:'MDK',fromCity:'Bengaluru',toCity:'Madikeri',start:'2026-08-15T22:30',end:'2026-08-16T04:45',ref:'TS7P1903',price:760,status:'completed',extra:{'Seat':'22'}},
+    {id:'b15',trip:'Coorg',type:'hotel',source:'Booking.com',title:'Misty Hills Homestay',fromCity:'Madikeri, Coorg',start:'2026-08-16T12:00',end:'2026-08-18T11:00',ref:'4817302296',price:6200,status:'completed',extra:{'Room':'Cottage, 2 guests','Nights':'2'}},
+    {id:'b10',trip:'Pune',type:'flight',source:'MakeMyTrip',title:'IndiGo 6E 6142',from:'BLR',to:'PNQ',fromCity:'Bengaluru',toCity:'Pune',start:'2026-10-14T07:05',end:'2026-10-14T08:40',ref:'P3LM8Q',price:3890,status:'completed',extra:{}},
+  ],
+  refunds:[
+    {id:'r1',bookingId:'b8',amount:3980,source:'Goibibo',initiated:'2026-11-03',expected:'2026-11-20',status:'processing'},
+    {id:'r2',bookingId:'b9',amount:2150,source:'Booking.com',initiated:'2026-11-02',expected:'2026-11-12',status:'processing'},
+    {id:'r3',bookingId:'b10',amount:1800,source:'Cleartrip',initiated:'2026-10-02',expected:'2026-10-09',status:'credited',credited:'2026-10-08',note:'Date change refund'},
+  ],
+};
+
+/* ======================= Helpers ======================= */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const d = s => new Date(s.length <= 10 ? s + 'T00:00:00+05:30' : s + (s.includes('+') ? '' : '+05:30'));
+const inr = n => '₹' + Math.round(n).toLocaleString('en-IN');
+const fDate = s => d(s).toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'});
+const fDateY = s => d(s).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'});
+const fTime = s => d(s).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',hour12:true});
+const hoursUntil = s => (d(s) - TODAY) / 36e5;
+const byId = id => state.bookings.find(b => b.id === id);
+const typeLabel = {flight:'Flight',hotel:'Hotel',train:'Train',bus:'Bus'};
+const kindLabel = b => b.type==='hotel' && b.source==='Airbnb' ? 'Airbnb stay' : typeLabel[b.type];
+function relDays(s){
+  // Count calendar days in IST, not 24-hour blocks, so "Tomorrow" means the next date
+  const h = hoursUntil(s);
+  const key = x => x.toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});
+  const days = Math.round((new Date(key(d(s))) - new Date(key(TODAY))) / 864e5);
+  if (days === 0) return h < 0 ? 'Today' : (h < 1 ? 'In ' + Math.max(1, Math.round(h*60)) + 'm' : 'In ' + Math.round(h) + 'h');
+  if (days < 0) return 'Past';
+  return days === 1 ? 'Tomorrow' : 'In ' + days + ' days';
+}
+function srcLogo(src){ const s = SOURCES[src] || SOURCES.Manual; return `<span class="logo" style="background:${s.c}" aria-hidden="true">${s.s}</span>`; }
+
+/* Alerts are derived from bookings so they stay in sync with every state change */
+function getAlerts(){
+  const a = [];
+  state.bookings.filter(b => b.status === 'upcoming').forEach(b => {
+    const h = hoursUntil(b.start);
+    if (state.prefs.checkin && b.type === 'flight' && !b.checkedIn && h > 0 && h <= 48)
+      a.push({id:'ci-'+b.id, kind:'checkin', b, title:`Web check-in is open: ${b.title}`, text:`${b.from} → ${b.to}, ${fDate(b.start)} at ${fTime(b.start)}. Check in on the airline site and pick seats.`});
+    const ch = state.prefs.schedule && changeOf(b);
+    if (ch && !state.acked.has(b.id)) {
+      const who = operatorName(b), name = b.type==='hotel' ? b.title : `${b.from} → ${b.to}`;
+      if (ch.kind==='delay') a.push({id:'ch-'+b.id, kind:'delay', b, title:`${b.title} is delayed by ${ch.mins} min`, text:`${name} now leaves at ${fTime(b.start)} (was ${fTime(b.origStart)}). New boarding time ${boardingTime(b)}. From ${ch.src}, ${ch.at}.`});
+      if (ch.kind==='resched') a.push({id:'ch-'+b.id, kind:'resched', b, title:`Time changed: ${name} on ${fDate(b.start)}`, text:`${who} moved it from ${fTime(b.origStart)} to ${fTime(b.start)} (${ch.mins} min later). ${ch.note||''} From ${ch.src}, ${ch.at}.`});
+      if (ch.kind==='opcancel') a.push({id:'ch-'+b.id, kind:'opcancel', b, title:`${who} cancelled your ${name} ${b.type}`, text:`${b.title} on ${fDate(b.start)} won't operate. You can get a full refund of ${inr(b.price)} or move to another ${b.type} for free. From ${ch.src}, ${ch.at}.`});
+    }
+    const dl = state.prefs.cheaper && deal(b);
+    if (dl) a.push({id:'pd-'+b.id, kind:'cheaper', b, title:`${inr(dl.save)} cheaper now: ${b.title}`, text:`Same room and dates for ${inr(dl.price)} on ${dl.site}. You paid ${inr(b.price)} on ${b.source}. Free cancellation ends ${fDate(b.freeCancelUntil)}, ${fTime(b.freeCancelUntil)}.`});
+    if (state.prefs.cancel && b.freeCancelUntil && hoursUntil(b.freeCancelUntil) > 0 && hoursUntil(b.freeCancelUntil) <= 72)
+      a.push({id:'fc-'+b.id, kind:'cancel', b, title:`Free cancellation ends ${relDays(b.freeCancelUntil).toLowerCase()}`, text:`${b.title} — cancel by ${fDate(b.freeCancelUntil)}, ${fTime(b.freeCancelUntil)} for a full ${inr(b.refundIfCancel)} refund.`});
+  });
+  if (state.prefs.refund) state.refunds.filter(r => r.status === 'processing' && d(r.expected) < TODAY).forEach(r => {
+    const b = byId(r.bookingId);
+    a.push({id:'rf-'+r.id, kind:'refund', r, b, title:`Refund delayed: ${inr(r.amount)} from ${r.source}`, text:`Expected by ${fDate(r.expected)} for ${b ? b.title : 'a booking'}. Raise it with ${r.source} support.`});
+  });
+  const rank = k => ({opcancel:0, delay:1, resched:2, cheaper:3}[k] ?? 4);
+  return a.filter(x => !state.dismissed.has(x.id)).sort((x,y) => rank(x.kind) - rank(y.kind));
+}
+/* "Cheaper now": same room, same dates, lower price somewhere, while this booking can still be cancelled for free.
+   Assumption: a real build re-checks prices for free-cancellation bookings a few times a day via partner feeds. */
+function deal(b){
+  if (!b || b.status !== 'upcoming' || !b.cheaper || !b.freeCancelUntil || hoursUntil(b.freeCancelUntil) <= 0 || state.dismissedDeals.has(b.id)) return null;
+  const save = b.price - b.cheaper.price;
+  return save >= 200 ? {...b.cheaper, save} : null;
+}
+const deals = () => state.bookings.map(b => [b, deal(b)]).filter(([,x]) => x);
+const cancellable = b => b.status === 'upcoming' && (b.type === 'hotel' ? hoursUntil(b.end) > 0 : hoursUntil(b.start) > 0);
+/* Schedule changes come from airline / IRCTC / bus-operator SMS and emails (prototype: sample data).
+   delay = running late today · resched = timetable changed in advance · opcancel = operator cancelled the trip */
+const changeOf = b => (b && b.status === 'upcoming' && b.change) ? b.change : null;
+const operatorName = b => b.type==='train' ? 'IRCTC' : b.type==='bus' ? b.title.split(' ')[0] : b.title.split(/\s(?=[A-Z0-9]{2}\s?\d)/)[0];
+function changeTag(b){
+  const c = changeOf(b); if (!c) return '';
+  return c.kind==='delay' ? `<span class="tag red">Delayed ${c.mins}m</span>` : c.kind==='opcancel' ? `<span class="tag red">Cancelled by ${b.type==='flight'?'airline':'operator'}</span>` : `<span class="tag warn">Time changed</span>`;
+}
+const pendingRefunds = () => state.refunds.filter(r => r.status === 'processing');
+
+/* ======================= Navigation ======================= */
+const NAV = [
+  {v:'trips',label:'Trips',icon:I.trips},
+  {v:'prices',label:'Prices',icon:I.trend},
+  {v:'add',label:'Add',icon:I.plus,cls:'add'},
+  {v:'alerts',label:'Alerts',icon:I.bell},
+  {v:'profile',label:'Profile',icon:I.user},
+];
+const ROUTES = ['trips','prices','refunds','add','alerts','profile'];
+function go(view, opts = {}){
+  if (view !== 'add') state.editId = null;
+  state.view = view;
+  if (opts.id) state.detailId = opts.id;
+  if (ROUTES.includes(view) && location.hash !== '#' + view) { try { history.replaceState(null,'','#'+view); } catch(e){} }
+  render();
+  $('#screen').scrollTop = 0;
+  // Move focus to the new screen's heading for screen-reader and keyboard users
+  const h = document.querySelector('main h1'); if (h) { h.setAttribute('tabindex','-1'); h.focus({preventScroll:true}); }
+}
+function navHTML(where){
+  const alerts = getAlerts().length;
+  const active = ['detail','spend','refunds'].includes(state.view) ? 'trips' : state.view;
+  return NAV.map(n => `<button class="navbtn ${n.cls||''}" data-go="${n.v}" ${active===n.v?'aria-current="page"':''} aria-label="${n.label}${n.v==='alerts'&&alerts?`, ${alerts} new`:''}">
+      <span class="ico">${n.icon}</span><span>${n.label}</span>
+      ${n.v==='alerts'&&alerts?`<span class="badge" aria-hidden="true">${alerts}</span>`:''}
+    </button>`).join('');
+}
+
+/* ======================= Screens ======================= */
+function onboardingHTML(){
+  return `<div class="onb"><main id="main" class="panel" aria-labelledby="onb-h">
+    <div class="brand"><span class="mark">${logo}</span>Trayecto</div>
+    <h1 id="onb-h">All your journeys, in one place</h1>
+    <p class="muted" style="margin:8px 0 20px">Flights, trains, hotels, Airbnb stays and buses from MakeMyTrip, Goibibo, IRCTC, redBus, Airbnb and more. Plus refunds and cancellation deadlines you'd otherwise miss.</p>
+    <h2 class="small muted" style="margin-bottom:10px">How should Trayecto find your bookings?</h2>
+    <button class="opt" data-act="connect-gmail"><span class="ti flight" style="width:44px;height:44px;border-radius:12px;display:grid;place-items:center">${I.mail}</span><span><span class="bold">Connect Gmail</span><br><span class="small muted">Reads only booking confirmations. Fastest.</span></span></button>
+    <button class="opt" data-act="onb-forward"><span class="ti hotel" style="width:44px;height:44px;border-radius:12px;display:grid;place-items:center">${I.fwd}</span><span><span class="bold">Forward emails instead</span><br><span class="small muted">No inbox access. Forward to your Trayecto address.</span></span></button>
+    <button class="opt" data-act="onb-sms"><span class="ti train" style="width:44px;height:44px;border-radius:12px;display:grid;place-items:center">${I.sms}</span><span><span class="bold">Paste an SMS</span><br><span class="small muted">Good for IRCTC and bus tickets.</span></span></button>
+    <div class="row between" style="margin-top:18px">
+      <button class="btn-link" data-act="skip-onb">Explore with sample trips</button>
+    </div>
+  </main></div>`;
+}
+function scanningHTML(){
+  return `<div class="onb"><main id="main" class="panel" aria-labelledby="scan-h">
+    <div class="brand"><span class="mark">${logo}</span>Trayecto</div>
+    <h1 id="scan-h">Finding your bookings…</h1>
+    <p class="muted" style="margin:8px 0 16px">Looking for confirmations from Indian travel sites in priya.k@gmail.com</p>
+    <div class="progress" role="progressbar" aria-label="Scan progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="pbar"></span></div>
+    <ul class="scanlist" id="scanlist" aria-live="polite"></ul>
+    <button class="btn btn-primary btn-block" id="scan-done" style="margin-top:20px" hidden data-act="finish-scan">See my trips</button>
+  </main></div>`;
+}
+
+function bookingCard(b){
+  const isStay = b.type === 'hotel';
+  const route = isStay ? esc(b.title) : `${esc(b.from)} → ${esc(b.to)}`;
+  const sub = isStay ? `${fDate(b.start)} – ${fDate(b.end)} · ${esc(b.fromCity)}` : `${esc(b.title)} · ${fDate(b.start)}, ${fTime(b.start)}`;
+  const tags = [];
+  if (b.status === 'cancelled') tags.push('<span class="tag red">Cancelled</span>');
+  else if (b.status === 'completed') tags.push('<span class="tag grey">Completed</span>');
+  else {
+    tags.push(`<span class="tag">${relDays(b.start)}</span>`);
+    const ct = changeTag(b); if (ct) tags.push(ct);
+    const dl = deal(b); if (dl) tags.push(`<span class="tag teal">${inr(dl.save)} cheaper now</span>`);
+    if (b.freeCancelUntil && hoursUntil(b.freeCancelUntil) > 0 && hoursUntil(b.freeCancelUntil) <= 72) tags.push('<span class="tag warn">Free cancel ends soon</span>');
+    if (b.type==='flight' && b.checkedIn) tags.push('<span class="tag teal">Checked in</span>');
+    else if (b.type==='flight' && hoursUntil(b.start) <= 48) tags.push('<span class="tag warn">Check-in open</span>');
+  }
+  return `<button class="bk" data-open="${b.id}" aria-label="${typeLabel[b.type]}: ${isStay?esc(b.title):esc(b.fromCity)+' to '+esc(b.toCity)}, ${fDate(b.start)}, booked on ${esc(b.source)}. Open details">
+    <span class="ti ${b.type}">${I[b.type]}</span>
+    <span class="body">
+      <span class="route" style="display:block">${route}</span>
+      <span class="small muted" style="display:block">${sub}</span>
+      <span class="meta">${tags.join('')}</span>
+    </span>
+    <span class="right"><span class="small bold" style="display:block">${inr(b.price)}</span><span class="xs muted">${esc(b.source)}</span></span>
+  </button>`;
+}
+
+/* ---- "Today" hero: bookings that start today and haven't finished yet ---- */
+const ymdIST = dt => dt.toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});
+function todaysBookings(){
+  return state.bookings
+    .filter(b => b.status === 'upcoming' && ymdIST(d(b.start)) === ymdIST(TODAY) && d(b.end) > TODAY)
+    .sort((a,b) => d(a.start) - d(b.start));
+}
+function countdown(s){
+  const mins = Math.round((d(s) - TODAY) / 6e4);
+  if (mins <= 0) return 'Departed';
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return 'in ' + (h ? h + 'h ' : '') + m + 'm';
+}
+// Boarding starts 45 min before a domestic flight (assumption)
+const boardingTime = b => new Date(d(b.start) - 45*6e4).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',hour12:true,timeZone:'Asia/Kolkata'});
+function todayCard(main, all, idx, total){
+  const isStay = main.type === 'hotel';
+  const title = isStay ? esc(main.title) : `${esc(main.from)} <span aria-hidden="true">→</span><span class="sr-only">to</span> ${esc(main.to)}`;
+  const f2 = main.type==='flight' ? ['Boarding', boardingTime(main)] : isStay ? ['Check-in', fTime(main.start)] : ['Departs', fTime(main.start)];
+  const label = `${typeLabel[main.type]} today: ${isStay ? esc(main.title) : esc(main.fromCity)+' to '+esc(main.toCity)}. ${isStay?'Booking ID':'PNR'} ${esc(main.ref)}. ${f2[0]} ${f2[1]}. Open trip details${main.type==='flight'?' and boarding pass':''}`;
+  return `<button class="today compact" data-open="${main.id}" aria-label="${label}" ${total>1?`aria-roledescription="slide"`:''}>
+    <span class="row between" style="width:100%">
+      <span class="eyebrow">${I.clock.replace('width="20" height="20"','width="13" height="13"')} Today${total>1?` · ${idx+1}/${total}`:''}</span>
+      ${changeOf(main)?.kind==='delay' ? `<span class="tc-delay">Delayed ${changeOf(main).mins}m</span>` : `<span class="small muted">${main.type==='flight' ? esc(main.title) : esc(main.source)}</span>`}
+    </span>
+    <span class="tc-route ${isStay?'stay':''}">${title}</span>
+    <span class="tc-facts">
+      <span><span class="k">${isStay?'Booking ID':'PNR'}</span><span class="v">${esc(main.ref)}</span></span>
+      <span><span class="k">${f2[0]}</span><span class="v">${f2[1]}</span></span>
+      <span class="tc-go" aria-hidden="true">${I.back}</span>
+    </span>
+  </button>`;
+}
+function todayHTML(){
+  const list = todaysBookings();
+  if (!list.length) return '';
+  // Flights first (they're the time-critical item), then everything else by time
+  const ordered = [...list.filter(b => b.type==='flight'), ...list.filter(b => b.type!=='flight')];
+  if (ordered.length === 1) return todayCard(ordered[0], ordered, 0, 1);
+  const n = ordered.length, i = Math.min(state.todayIdx||0, n-1);
+  return `<section class="today-wrap" aria-roledescription="carousel" aria-labelledby="today-ch">
+    <div class="row between" style="margin-bottom:10px">
+      <h2 id="today-ch" style="font-size:0.875rem">Today · ${n} bookings</h2>
+      <div class="row" style="gap:8px">
+        <button class="iconbtn" data-slide="-1" aria-label="Previous booking" ${i===0?'disabled':''}>${I.back}</button>
+        <button class="iconbtn" data-slide="1" aria-label="Next booking" ${i===n-1?'disabled':''} style="transform:scaleX(-1)">${I.back}</button>
+      </div>
+    </div>
+    <div class="today-track" id="todayTrack" aria-live="polite">
+      ${ordered.map((b,k) => todayCard(b, ordered, k, n)).join('')}
+    </div>
+    <div class="dots" role="group" aria-label="Choose booking">
+      ${ordered.map((b,k) => `<button class="dot" data-dot="${k}" aria-label="Show ${typeLabel[b.type].toLowerCase()} ${k+1} of ${n}" ${k===i?'aria-current="true"':''}></button>`).join('')}
+    </div>
+  </section>`;
+}
+
+/* Carousel wiring: runs after each render, restores the slide and keeps dots/arrows in sync with swipes */
+function wireToday(){
+  const tr = document.getElementById('todayTrack'); if (!tr) return;
+  const slides = [...tr.children];
+  const go = (k, smooth) => { k = Math.max(0, Math.min(slides.length-1, k)); tr.scrollTo({left: slides[k].offsetLeft - tr.offsetLeft, behavior: smooth ? 'smooth' : 'auto'}); };
+  const sync = () => {
+    const k = Math.round(tr.scrollLeft / (slides[1].offsetLeft - slides[0].offsetLeft));
+    state.todayIdx = k;
+    document.querySelectorAll('[data-dot]').forEach((b,j) => j===k ? b.setAttribute('aria-current','true') : b.removeAttribute('aria-current'));
+    const prev = document.querySelector('[data-slide="-1"]'), next = document.querySelector('[data-slide="1"]');
+    if (prev) prev.disabled = k===0; if (next) next.disabled = k===slides.length-1;
+  };
+  go(state.todayIdx||0, false);
+  let t; tr.addEventListener('scroll', () => { clearTimeout(t); t = setTimeout(sync, 80); });
+  tr._go = k => go(k, !matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+
+/* Shown only on days with no booking today: a light, tappable card for the next trip */
+function nextUpHTML(b){
+  if (!b) return `<p class="muted" style="margin:4px 0 16px">No upcoming trips. Add a booking to get started.</p>`;
+  const isStay = b.type === 'hotel';
+  return `<button class="bk nextup" data-open="${b.id}" style="margin:12px 0 16px" aria-label="Next trip: ${isStay?esc(b.title):esc(b.fromCity)+' to '+esc(b.toCity)}, ${fDate(b.start)}, ${relDays(b.start)}. Open details">
+    <span class="ti ${b.type}">${I[b.type]}</span>
+    <span class="body"><span class="xs muted bold" style="display:block;text-transform:uppercase;letter-spacing:.05em">Next trip · ${relDays(b.start)}</span>
+      <span class="route" style="display:block">${isStay?esc(b.title):esc(b.from)+' → '+esc(b.to)}</span>
+      <span class="small muted" style="display:block">${fDate(b.start)}, ${fTime(b.start)} · ${isStay?'ID':'PNR'} ${esc(b.ref)}</span></span>
+    <span class="tc-go" aria-hidden="true" style="background:var(--primary-soft);color:var(--primary)">${I.back}</span>
+  </button>`;
+}
+
+/* Swipe a booking left to reveal Cancel / Delete. Keyboard and screen-reader users reach the same
+   buttons with Tab (focusing them slides the card open), so the gesture is never the only way in. */
+function swipeCard(b){
+  const name = b.type==='hotel' ? b.title : `${b.from} to ${b.to}`;
+  const canCancel = cancellable(b);
+  return `<div class="swipe" data-swipe="${b.id}">
+    <div class="swipe-actions ${canCancel?'two':''}">
+      ${canCancel?`<button class="sa cancel" data-act="cancel-flow" data-id="${b.id}" aria-label="Cancel booking ${esc(name)}">${I.clock}<span>Cancel</span></button>`:''}
+      <button class="sa delete" data-act="delete" data-id="${b.id}" aria-label="Delete ${esc(name)} from Trayecto">${I.trash}<span>Delete</span></button>
+    </div>
+    ${bookingCard(b)}
+  </div>`;
+}
+
+function tripsHTML(){
+  const q = state.query.trim().toLowerCase();
+  const upcoming = state.bookings.filter(b => b.status === 'upcoming');
+  const nextTrip = upcoming.filter(b => d(b.start) > TODAY).sort((a,b) => d(a.start)-d(b.start))[0];
+  const spend = state.bookings.filter(b => b.status !== 'cancelled').reduce((s,b) => s + b.price, 0);
+  const pend = pendingRefunds();
+  // filter
+  const isPast = ['completed','cancelled'].includes(state.filter);
+  let list = state.bookings.filter(b => {
+    if (state.filter === 'completed') return b.status === 'completed';
+    if (state.filter === 'cancelled') return b.status === 'cancelled';
+    if (b.status !== 'upcoming') return false;
+    return state.filter === 'all' || b.type === state.filter;
+  });
+  if (q) list = state.bookings.filter(b => [b.ref,b.title,b.from,b.to,b.fromCity,b.toCity,b.source,b.trip].join(' ').toLowerCase().includes(q));
+  // Group bookings into trips (bookings inside a trip always stay in travel order).
+  // Trips are then sorted by the chosen option. Default: upcoming = soonest first, completed/cancelled = most recent first.
+  const sort = state.sort || (isPast ? 'date-desc' : 'date-asc');
+  const groups = {};
+  list.sort((a,b) => d(a.start)-d(b.start)).forEach(b => (groups[b.trip] ||= []).push(b));
+  const total = t => groups[t].reduce((x,b) => x + b.price, 0);
+  const first = t => d(groups[t][0].start);
+  const order = Object.keys(groups).sort((a,b) =>
+    sort==='date-asc' ? first(a)-first(b) : sort==='date-desc' ? first(b)-first(a) :
+    sort==='price-desc' ? total(b)-total(a) : total(a)-total(b));
+  const sortOpts = [['date-asc', isPast ? 'Date: oldest first' : 'Date: soonest first'],
+                    ['date-desc', isPast ? 'Date: most recent first' : 'Date: farthest first'],
+                    ['price-desc','Price: high to low'],['price-asc','Price: low to high']];
+  state._sortOpts = sortOpts; state._sortCur = sort;
+  const chips = [['all','All upcoming'],['flight','Flights'],['train','Trains'],['hotel','Hotels & stays'],['bus','Buses'],['completed','Completed'],['cancelled','Cancelled']];
+  return `
+  <header class="topbar userbar">
+    <div class="row" style="gap:10px"><button class="applogo" data-act="app-menu" aria-label="Open menu" aria-haspopup="dialog">${logo}</button>
+      <h1>Hi ${esc(state.user.name.split(" ")[0])},</h1></div>
+    ${(() => { const ds = deals(), tot = ds.reduce((x,[,y]) => x + y.save, 0);
+       if (tot) return `<button class="savepill" data-go="prices" aria-label="${inr(tot)} you can save on ${ds.length} booking${ds.length>1?'s':''}. Open Price watch">${I.trend.replace('aria-hidden="true"','aria-hidden="true" width="16" height="16" style="transform:scaleY(-1)"')}<span><span class="amt">${inr(tot)}</span> to save</span></button>`;
+       if (state.saved) return `<button class="savepill done" data-go="prices" aria-label="${inr(state.saved)} saved with Trayecto. Open Price watch">${I.check.replace('width="20" height="20"','width="14" height="14"')}<span><span class="amt">${inr(state.saved)}</span> saved</span></button>`;
+       return ''; })()}
+  </header>
+  ${q ? '' : (todaysBookings().length ? `<div style="height:12px"></div>` + todayHTML() : nextUpHTML(nextTrip))}
+  <div class="stats">
+    <button class="stat hero" data-act="filter-all"><span class="num">${new Set(upcoming.map(b=>b.trip)).size}</span><span class="lbl">Upcoming trips</span></button>
+    <button class="stat" data-go="spend" aria-label="Amount spent ${inr(spend)}. See spending breakdown"><span class="num">${inr(spend)}</span><span class="lbl">Amount spent ›</span></button>
+    <button class="stat" data-go="refunds"><span class="num">${inr(pend.reduce((s,r)=>s+r.amount,0))}</span><span class="lbl">Refunds due (${pend.length})</span></button>
+  </div>
+  <div class="search"><label for="q" class="sr-only">Search by PNR, city, airline or booking site</label>${I.search}
+    <input id="q" type="search" placeholder="Search PNR, city, airline, MakeMyTrip…" value="${esc(state.query)}" autocomplete="off"></div>
+  <div class="chips" role="group" aria-label="Filter bookings">
+    ${chips.map(([k,l]) => `<button class="chip" data-filter="${k}" aria-pressed="${!q && state.filter===k}">${l}</button>`).join('')}
+  </div>
+  <div class="row between sortbar">
+    <span class="small muted" aria-live="polite">${order.length} trip${order.length!==1?'s':''}${q?' found':''}</span>
+    <button class="sortbtn" data-act="sort-open" aria-haspopup="dialog">${I.sort} Sort</button>
+  </div>
+  ${state.swipeHint !== false && order.length ? `<p class="xs muted row" style="margin:6px 0 0;gap:6px"><span aria-hidden="true">←</span> Swipe a booking left to cancel or delete it <button class="btn-link xs" data-act="hide-hint" style="min-height:32px">Got it</button></p>`:''}
+  <div id="results" aria-live="polite">
+  ${order.length ? order.map(t => {
+      const items = groups[t];
+      return `<section class="trip" aria-labelledby="t-${esc(t).replace(/\W/g,'')}">
+        <div class="trip-head"><h2 id="t-${esc(t).replace(/\W/g,'')}">${esc(t)}</h2><span class="small muted">${fDate(items[0].start).replace(/^\w+, /,'')} · ${items.length} booking${items.length>1?'s':''} · ${inr(items.reduce((x,b)=>x+b.price,0))}</span></div>
+        ${items.map(swipeCard).join('')}
+      </section>`;}).join('')
+    : `<div class="empty card"><h2>No bookings found</h2><p class="muted" style="margin:6px 0 14px">${q?'Try a PNR, a city or a site name.':'Nothing here yet.'}</p><button class="btn btn-primary" data-go="add">Add a booking</button></div>`}
+  </div>`;
+}
+
+function detailHTML(){
+  const b = byId(state.detailId);
+  if (!b) return '<p>Booking not found.</p>';
+  const isStay = b.type === 'hotel';
+  const fc = b.freeCancelUntil && hoursUntil(b.freeCancelUntil) > 0;
+  const canCancel = cancellable(b);
+  const refund = state.refunds.find(r => r.bookingId === b.id);
+  const kv = Object.entries(b.extra||{}).map(([k,v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('');
+  return `
+  <button class="btn-link back" data-go="trips">${I.back} Back to trips</button>
+  <div class="hero-card">
+    <div class="row between"><span class="tag" style="background:rgba(255,255,255,.16);color:#fff">${kindLabel(b)} · ${esc(b.trip)}</span>
+      ${b.status==='cancelled'?'<span class="tag red">Cancelled</span>':b.status==='completed'?'<span class="tag grey">Completed</span>':`<span class="tag warn">${relDays(b.start)}</span>`}</div>
+    <h1 style="margin-top:12px">${esc(b.title)}</h1>
+    ${isStay ? `<p class="muted" style="margin-top:6px">${esc(b.fromCity)}</p>
+      <div class="route-big"><div><div class="xs muted">Check-in</div><div class="bold">${fDate(b.start)}</div><div class="small">${fTime(b.start)}</div></div><div class="line" aria-hidden="true"></div><div style="text-align:right"><div class="xs muted">Check-out</div><div class="bold">${fDate(b.end)}</div><div class="small">${fTime(b.end)}</div></div></div>`
+    : `<div class="route-big"><div><div class="code">${esc(b.from)}</div><div class="small muted">${esc(b.fromCity)}</div><div class="bold small">${fTime(b.start)}</div></div><div class="line" aria-hidden="true"></div><div style="text-align:right"><div class="code">${esc(b.to)}</div><div class="small muted">${esc(b.toCity)}</div><div class="bold small">${fTime(b.end)}</div></div></div>
+      <p class="small muted">${fDate(b.start)}</p>`}
+    <div class="pnr-box" style="margin-top:14px"><div><div class="xs muted">${b.type==='train'?'PNR':b.type==='hotel'?(b.source==='Airbnb'?'Confirmation code':'Booking ID'):b.type==='bus'?'Ticket no.':'PNR'}</div><div class="bold" style="font-size:1.05rem;letter-spacing:.06em">${esc(b.ref)}</div></div>
+      <button class="iconbtn" data-copy="${esc(b.ref)}" aria-label="Copy ${esc(b.ref)}">${I.copy}</button></div>
+  </div>
+
+  ${(() => { const c = changeOf(b); if (!c) return '';
+      const who = operatorName(b);
+      if (c.kind==='opcancel') return `<section class="card chg red" style="margin-top:14px" aria-labelledby="chg-h">
+        <h2 id="chg-h">${esc(who)} cancelled this ${b.type}</h2>
+        <p class="small" style="margin:6px 0 10px">${esc(b.title)} on ${fDate(b.start)} won't operate. When the ${b.type==='flight'?'airline':'operator'} cancels, you're usually entitled to a full refund or a free change. From ${esc(c.src)}, ${esc(c.at)}.</p>
+        <div class="actions"><button class="btn btn-teal" data-act="op-refund" data-id="${b.id}">Get full refund · ${inr(b.price)}</button><button class="btn btn-ghost" data-act="op-rebook" data-id="${b.id}">Rebook free</button></div></section>`;
+      return `<section class="card chg ${c.kind==='delay'?'red':''}" style="margin-top:14px" aria-labelledby="chg-h">
+        <div class="row between"><h2 id="chg-h">${c.kind==='delay' ? `Delayed by ${c.mins} min` : 'Time changed'}</h2><span class="xs muted">${esc(c.src)} · ${esc(c.at)}</span></div>
+        <div class="cmp" style="margin:10px 0"><div><span class="xs muted">Was</span><span class="was">${fTime(b.origStart)}</span></div><div class="arrow" aria-hidden="true">→</div><div><span class="xs muted">Now</span><span class="now" style="color:var(--ink)">${fTime(b.start)}</span></div>${b.type==='flight'?`<div><span class="xs muted">Boarding</span><span class="now" style="color:var(--ink)">${boardingTime(b)}</span></div>`:''}</div>
+        <p class="small muted">${c.kind==='delay' ? 'Your boarding pass and reminders now use the new time.' : `${esc(c.note||'')} If the new time doesn't work, ${esc(who)} usually lets you change or cancel for free when they move the schedule.`}</p>
+        ${c.kind==='resched' && !state.acked.has(b.id) ? `<div class="actions" style="margin-top:10px"><button class="btn btn-primary" data-act="ack-change" data-id="${b.id}">OK, new time works</button><button class="btn btn-ghost" data-act="cancel">Doesn't work, cancel</button></div>`:''}
+      </section>`; })()}
+  ${(() => { const dl = deal(b); if (!dl) return '';
+      const left = hoursUntil(b.freeCancelUntil), leftTxt = left < 24 ? Math.max(1, Math.round(left)) + 'h left' : Math.round(left/24) + ' days left';
+      return `<section class="card cheaper" style="margin-top:14px" aria-labelledby="cn-h">
+        <div class="row between"><span class="tag teal">${I.rupee.replace('aria-hidden="true"','aria-hidden="true" width="14" height="14"')} Cheaper now</span><span class="xs muted">Checked ${esc(dl.checked)}</span></div>
+        <h2 id="cn-h" style="margin:10px 0 4px;font-size:1.05rem">Save ${inr(dl.save)} on this ${b.type==='hotel'?'stay':'booking'}</h2>
+        <p class="small muted">Same ${b.type==='hotel'?'room and dates':'trip'} is cheaper on ${esc(dl.site)}.</p>
+        <div class="cmp">
+          <div><span class="xs muted">You paid · ${esc(b.source)}</span><span class="was">${inr(b.price)}</span></div>
+          <div class="arrow" aria-hidden="true">→</div>
+          <div><span class="xs muted">Now · ${esc(dl.site)}</span><span class="now">${inr(dl.price)}</span></div>
+        </div>
+        <p class="small row" style="align-items:flex-start;margin-bottom:12px">${I.clock}<span>Free cancellation on your current booking ends <strong>${fDate(b.freeCancelUntil)}, ${fTime(b.freeCancelUntil)}</strong> · ${leftTxt}</span></p>
+        <ol class="small steps-list"><li>Book the new price on ${esc(dl.site)}</li><li>Cancel this booking for free. We track your ${inr(b.refundIfCancel)} refund.</li></ol>
+        <div class="actions" style="margin-top:12px">
+          <button class="btn btn-teal" data-act="rebook" data-id="${b.id}">Rebook &amp; save ${inr(dl.save)}</button>
+          <button class="btn btn-ghost" data-act="deal-dismiss" data-id="${b.id}">Keep my booking</button>
+        </div>
+      </section>`; })()}
+  ${(() => { // Late check-in nudge: hotel today + a flight/train landing after check-in time
+      if (b.type!=='hotel' || b.status!=='upcoming') return '';
+      const arr = todaysBookings().find(x => x.type!=='hotel' && ymdIST(d(b.start))===ymdIST(TODAY) && d(x.end) > d(b.start));
+      return arr ? `<div class="card" style="margin-top:14px;border-color:var(--accent);background:var(--accent-soft)"><div class="row" style="align-items:flex-start">${I.clock}<p class="small"><strong>You'll arrive late.</strong> Your ${esc(arr.title)} lands at ${fTime(arr.end)}. Tell the hotel you'll check in late so they hold your room.</p></div></div>` : '';
+    })()}
+  ${b.type==='flight' && b.status==='upcoming' ? `<section class="card" style="margin-top:14px" aria-labelledby="bph">
+      <div class="row between" style="margin-bottom:12px"><h2 id="bph">Boarding pass</h2>${b.checkedIn||b.bpUpload?`<button class="btn-link" data-act="boarding" data-id="${b.id}">Full screen</button>`:''}</div>
+      ${b.bpUpload ? (b.bpUpload.kind==='image' ? `<img class="bp-img" src="${b.bpUpload.url}" alt="Your uploaded boarding pass">` : `<p class="row">${I.ticket} <span class="bold">${esc(b.bpUpload.name)}</span></p>`)
+        : b.checkedIn ? bpMarkup(b)
+        : `<p class="small">Your boarding pass shows here after web check-in. ${TODAY >= d(b.start)-48*36e5 ? 'Check-in is open now.' : `Check-in opens ${fDate(new Date(d(b.start)-48*36e5).toISOString().slice(0,16))}.`}</p>
+           <div class="actions" style="margin-top:12px">
+             ${TODAY >= d(b.start)-48*36e5 ? `<button class="btn btn-primary" data-act="checkin">I've checked in</button>`:''}
+             <button class="btn btn-ghost" data-act="upload-bp" data-id="${b.id}">Upload pass</button>
+           </div>`}
+    </section>`:''}
+  ${fc && b.status==='upcoming' ? `<div class="card" style="margin-top:14px;border-color:var(--accent);background:var(--accent-soft)"><div class="row">${I.clock}<p class="small"><strong>Free cancellation until ${fDate(b.freeCancelUntil)}, ${fTime(b.freeCancelUntil)}.</strong> Full ${inr(b.refundIfCancel)} back if you cancel before then.</p></div></div>`:''}
+  ${refund ? `<div class="card" style="margin-top:14px"><div class="row between"><h2>Refund ${refund.status==='credited'?'received':'in progress'}</h2><span class="bold">${inr(refund.amount)}</span></div>${refundSteps(refund)}<button class="btn-link" data-go="refunds">Open refund tracker</button></div>`:''}
+
+  <div class="grid2" style="margin-top:14px">
+    <section class="card" aria-labelledby="dh"><h2 id="dh" style="margin-bottom:12px">Details</h2>
+      <dl class="kv">${kv}<div><dt>Amount paid</dt><dd>${inr(b.price)}</dd></div><div><dt>Booked on</dt><dd>${esc(b.source)}</dd></div></dl>
+      ${b.address?`<p class="small row" style="align-items:flex-start">${I.pin}<span>${esc(b.address)}</span></p>`:''}
+    </section>
+    <section class="card" aria-labelledby="ah"><h2 id="ah" style="margin-bottom:12px">Actions</h2>
+      <div class="stack">
+        ${b.type==='flight' && b.status==='upcoming' ? (b.checkedIn ? `<p class="row small bold" style="color:var(--secondary)">${I.check} Marked as checked in</p>` : `<button class="btn btn-accent" data-act="checkin" ${hoursUntil(b.start)>48?'disabled aria-describedby="ci-hint"':''}>Mark web check-in done</button>${hoursUntil(b.start)>48?`<p id="ci-hint" class="hint">Check-in opens 48 hours before departure (${fDate(new Date(d(b.start)-48*36e5).toISOString().slice(0,16))}).</p>`:''}`):''}
+        ${canCancel ? `<button class="btn btn-ghost" data-act="cancel" style="color:var(--danger)">Cancel this booking</button>`:''}
+        <button class="btn btn-ghost" data-act="edit-booking">Edit details</button>
+        <button class="btn btn-ghost" data-act="share">Copy details to share</button>
+        <button class="btn btn-ghost" data-act="delete-detail">Delete from Trayecto</button>
+        <a class="btn btn-ghost" href="#" data-act="open-ota" aria-describedby="ota-note">Open in ${esc(b.source)}</a>
+        <p id="ota-note" class="hint">In the real app this opens the booking inside ${esc(b.source)}.</p>
+      </div>
+    </section>
+  </div>`;
+}
+
+function refundSteps(r){
+  const late = r.status==='processing' && d(r.expected) < TODAY;
+  return `<ol class="steps" aria-label="Refund status">
+    <li class="done">Cancelled</li>
+    <li class="done">Refund started<br>${fDate(r.initiated)}</li>
+    <li class="${r.status==='credited'?'done':late?'late':''}">${r.status==='credited'?'Credited<br>'+fDate(r.credited):late?'Delayed<br>due '+fDate(r.expected):'Expected<br>'+fDate(r.expected)}</li>
+  </ol>`;
+}
+
+/* ---------- Spending analysis ----------
+   Spent = completed + upcoming bookings (cancelled ones are left out; their money is tracked under Refunds). */
+const TYPE_COLOR = {flight:'#5C3D2E', hotel:'#C9A06E', train:'#3F6B4A', bus:'#A65A2A'};
+const TYPE_PLURAL = {flight:'Flights', hotel:'Hotels & stays', train:'Trains', bus:'Buses'};
+function spendHTML(){
+  const range = state.spendRange || 'all';
+  const ninety = new Date(TODAY - 90*864e5);
+  const items = state.bookings.filter(b => b.status !== 'cancelled' && (
+      range === 'all' ? true : range === 'upcoming' ? b.status === 'upcoming' : (b.status === 'completed' && d(b.start) >= ninety)));
+  const total = items.reduce((x,b) => x + b.price, 0);
+  const tripsN = new Set(items.map(b => b.trip)).size;
+  const sumBy = key => { const m = {}; items.forEach(b => { const k = key(b); (m[k] ||= {amt:0, n:0}); m[k].amt += b.price; m[k].n++; }); return Object.entries(m).sort((a,b) => b[1].amt - a[1].amt); };
+  const byType = sumBy(b => b.type), byCity = sumBy(b => b.trip), bySite = sumBy(b => b.source);
+  const pct = a => total ? Math.round(a / total * 100) : 0;
+  // conic-gradient donut for the type split
+  let acc = 0;
+  const stops = byType.map(([t,v]) => { const a = acc; acc += v.amt / (total||1) * 360; return `${TYPE_COLOR[t]} ${a}deg ${acc}deg`; }).join(',');
+  const topCity = byCity[0], topType = byType[0];
+  const ranges = [['all','All of 2026'],['90d','Last 90 days'],['upcoming','Upcoming']];
+  const empty = !items.length;
+  return `
+  <button class="btn-link back" data-go="trips">${I.back} Back to trips</button>
+  <h1>Your travel spending</h1>
+  <p class="muted small" style="margin:4px 0 14px">Flights, stays, trains and buses across every booking site. Cancelled bookings are left out.</p>
+  <div class="chips" role="group" aria-label="Time period">
+    ${ranges.map(([k,l]) => `<button class="chip" data-range="${k}" aria-pressed="${range===k}">${l}</button>`).join('')}
+  </div>
+  <div class="card" style="background:var(--primary);color:#fff;border:0;margin:8px 0 14px">
+    <p class="small" style="color:#E8D9C7">${ranges.find(r=>r[0]===range)[1]}</p>
+    <p style="font-size:1.05rem;font-weight:800;line-height:1.2">${inr(total)}</p>
+    <p class="small" style="color:#E8D9C7">${tripsN} trip${tripsN!==1?'s':''} · ${items.length} booking${items.length!==1?'s':''}${tripsN?` · avg ${inr(total/tripsN)} per trip`:''}</p>
+  </div>
+  ${empty ? `<div class="empty card"><h2>No spending in this period</h2><p class="muted" style="margin-top:6px">Try another time period.</p></div>` : `
+  <div class="stack">
+    <div class="insight" role="note">${I.check}<p>${topType ? `<strong>${TYPE_PLURAL[topType[0]]}</strong> take ${pct(topType[1].amt)}% of your spend.` : ''} ${topCity ? `<strong>${esc(topCity[0])}</strong> is your biggest trip at ${inr(topCity[1].amt)}.` : ''}</p></div>
+
+    <section class="card" aria-labelledby="sp-type"><h2 id="sp-type" style="margin-bottom:14px">By travel type</h2>
+      <div class="donut-wrap">
+        <div class="donut" style="background:conic-gradient(${stops})" role="img" aria-label="Spending by type: ${byType.map(([t,v]) => `${TYPE_PLURAL[t]} ${pct(v.amt)}%`).join(', ')}"><span class="mid"><span>${total>=1e5?'₹'+(total/1e5).toFixed(1)+'L':'₹'+(total/1e3).toFixed(1)+'K'}<br><span class="xs muted">total</span></span></span></div>
+        <ul class="legend">
+          ${byType.map(([t,v]) => `<li><span class="sw" style="background:${TYPE_COLOR[t]}"></span><span style="flex:1"><span class="bold">${TYPE_PLURAL[t]}</span><br><span class="xs muted">${v.n} booking${v.n>1?'s':''} · ${pct(v.amt)}%</span></span><span class="bold">${inr(v.amt)}</span></li>`).join('')}
+        </ul>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="sp-city"><h2 id="sp-city" style="margin-bottom:4px">By destination</h2>
+      <p class="xs muted" style="margin-bottom:4px">Tap a city to see its bookings</p>
+      ${byCity.map(([c,v]) => `<button class="barrow" data-city="${esc(c)}" aria-label="${esc(c)}: ${inr(v.amt)}, ${pct(v.amt)}% of spend. Show bookings">
+          <span class="top"><span class="bold">${esc(c)}</span><span><span class="bold">${inr(v.amt)}</span> <span class="xs muted">${pct(v.amt)}%</span></span></span>
+          <span class="bar"><span style="width:${Math.max(3, v.amt / byCity[0][1].amt * 100)}%;background:var(--primary)"></span></span>
+          <span class="xs muted" style="display:block;margin-top:4px">${v.n} booking${v.n>1?'s':''}</span>
+        </button>`).join('')}
+    </section>
+
+    <section class="card" aria-labelledby="sp-site"><h2 id="sp-site" style="margin-bottom:4px">By booking site</h2>
+      ${bySite.map(([src,v]) => `<div class="src"><span class="row" style="flex:1">${srcLogo(src)}<span><span class="bold">${esc(src)}</span><br><span class="xs muted">${v.n} booking${v.n>1?'s':''}</span></span></span><span class="bold">${inr(v.amt)}</span></div>`).join('')}
+    </section>
+  </div>`}`;
+}
+
+/* ---------- Price watch ----------
+   Compares what you paid with the best price we see now for the same trip (same flight / room / dates).
+   Fell + free cancellation → you can switch and save. Fell, no free cancellation → FYI only.
+   Rose → you saved by booking early. Train fares are fixed, so trains just show "Fixed fare". */
+function watchInfo(b){
+  if (!b.watch || b.status !== 'upcoming') return null;
+  const diff = b.watch.now - b.price, pct = Math.round(Math.abs(diff) / b.price * 100);
+  const canSwitch = diff < 0 && !!deal(b);
+  return {...b.watch, diff, pct, dir: b.watch.fixed || diff === 0 ? 'same' : diff < 0 ? 'down' : 'up', canSwitch};
+}
+function spark(h, dir){
+  const w = 64, ht = 26, mn = Math.min(...h), mx = Math.max(...h), r = mx - mn || 1;
+  const pts = h.map((v,i) => `${(i/(h.length-1)*w).toFixed(1)},${(ht - 3 - (v-mn)/r*(ht-6)).toFixed(1)}`).join(' ');
+  const c = dir==='down' ? 'var(--secondary)' : dir==='up' ? 'var(--primary)' : 'var(--muted)';
+  return `<svg width="${w}" height="${ht}" viewBox="0 0 ${w} ${ht}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+}
+function pricesHTML(){
+  const f = state.priceFilter || 'all';
+  const rows = state.bookings.map(b => [b, watchInfo(b)]).filter(([,w]) => w).sort((a,b) => d(a[0].start) - d(b[0].start));
+  const down = rows.filter(([,w]) => w.dir==='down'), up = rows.filter(([,w]) => w.dir==='up');
+  const canSave = down.filter(([,w]) => w.canSwitch).reduce((x,[,w]) => x - w.diff, 0);
+  const earlySaved = up.reduce((x,[,w]) => x + w.diff, 0);
+  const shown = rows.filter(([,w]) => f==='all' || w.dir===f);
+  const chips = [['all',`All (${rows.length})`],['down',`Price fell (${down.length})`],['up',`Price rose (${up.length})`]];
+  return `
+  <h1>Price watch</h1>
+  <p class="muted small" style="margin:4px 0 14px">What you paid vs. the best price now for the same trip, across booking sites.</p>
+  <div class="pw-sum">
+    <div class="pw-box down"><span class="xs">You could save</span><span class="v">${inr(canSave)}</span><span class="xs">${down.filter(([,w])=>w.canSwitch).length} can be switched free</span></div>
+    <div class="pw-box up"><span class="xs">Saved by booking early</span><span class="v">${inr(earlySaved)}</span><span class="xs">on ${up.length} booking${up.length!==1?'s':''}</span></div>
+  </div>
+  <div class="chips" role="group" aria-label="Filter by price change" style="margin-top:12px">
+    ${chips.map(([k,l]) => `<button class="chip" data-pf="${k}" aria-pressed="${f===k}">${l}</button>`).join('')}
+  </div>
+  <div class="stack" style="margin-top:6px">
+  ${shown.length ? shown.map(([b,w]) => {
+    const name = b.type==='hotel' ? esc(b.title) : `${esc(b.from)} → ${esc(b.to)}`;
+    const badge = w.dir==='down' ? `<span class="pw-chg down">▼ ${inr(-w.diff)} (${w.pct}%)</span>` : w.dir==='up' ? `<span class="pw-chg up">▲ ${inr(w.diff)} (${w.pct}%)</span>` : `<span class="pw-chg same">${w.fixed?'Fixed fare':'No change'}</span>`;
+    const note = w.dir==='down' ? (w.canSwitch ? `Free cancellation until ${fDate(b.freeCancelUntil)}. You can switch to ${esc(w.site)} and save.` : `No free cancellation, so switching would cost more than you'd save.`)
+      : w.dir==='up' ? `Good call. Booking now would cost ${inr(w.now)}.` : w.fixed ? 'IRCTC fares don’t change after booking.' : 'Same price as when you booked.';
+    return `<button class="pw-row" data-open="${b.id}" aria-label="${name}: paid ${inr(b.price)}, now ${inr(w.now)}. ${w.dir==='down'?'Price fell':w.dir==='up'?'Price rose':'No change'}. Open booking">
+      <span class="row between" style="width:100%">
+        <span class="row" style="gap:10px;min-width:0"><span class="ti ${b.type}" style="width:36px;height:36px;border-radius:10px;display:grid;place-items:center;flex-shrink:0">${I[b.type]}</span>
+          <span style="min-width:0"><span class="bold" style="display:block">${name}</span><span class="xs muted">${fDate(b.start)} · ${esc(b.trip)}</span></span></span>
+        ${badge}
+      </span>
+      <span class="row between" style="width:100%;margin-top:10px">
+        <span class="pw-prices"><span><span class="xs muted">Paid · ${esc(b.source)}</span><span class="bold">${inr(b.price)}</span></span>
+          <span><span class="xs muted">Now · ${esc(w.site)}</span><span class="bold" style="color:${w.dir==='down'?'var(--secondary)':'var(--ink)'}">${inr(w.now)}</span></span></span>
+        ${spark(w.hist, w.dir)}
+      </span>
+      <span class="xs ${w.canSwitch?'':'muted'}" style="display:block;margin-top:8px;${w.canSwitch?'color:var(--secondary);font-weight:700':''}">${note}</span>
+    </button>`; }).join('')
+  : `<div class="empty card"><p class="bold">Nothing here</p><p class="muted small" style="margin-top:6px">No bookings in this group right now.</p></div>`}
+  </div>
+  <p class="xs muted" style="margin-top:12px">Prices checked a few times a day. Prototype: sample prices.</p>`;
+}
+
+function refundsHTML(){
+  const pend = pendingRefunds(), done = state.refunds.filter(r => r.status==='credited');
+  const list = state.refundTab==='pending' ? pend : done;
+  const total = list.reduce((s,r)=>s+r.amount,0);
+  return `
+  <h1>Refunds</h1>
+  <p class="muted" style="margin:4px 0 16px">Money owed to you across all booking sites.</p>
+  <div class="card" style="background:var(--secondary);color:#fff;border:0;margin-bottom:16px">
+    <p class="small" style="color:#E4EDE2">${state.refundTab==='pending'?'Still to come back':'Received so far'}</p>
+    <p style="font-size:1.05rem;font-weight:800">${inr(total)}</p>
+    <p class="small" style="color:#E4EDE2">${list.length} refund${list.length!==1?'s':''}</p>
+  </div>
+  <div class="tabs" role="tablist" aria-label="Refund status">
+    <button role="tab" id="tab-p" aria-controls="rpanel" aria-selected="${state.refundTab==='pending'}" data-rtab="pending" tabindex="${state.refundTab==='pending'?0:-1}">Pending (${pend.length})</button>
+    <button role="tab" id="tab-c" aria-controls="rpanel" aria-selected="${state.refundTab==='credited'}" data-rtab="credited" tabindex="${state.refundTab==='credited'?0:-1}">Received (${done.length})</button>
+  </div>
+  <div id="rpanel" role="tabpanel" aria-labelledby="${state.refundTab==='pending'?'tab-p':'tab-c'}" class="stack">
+  ${list.length ? list.map(r => { const b = byId(r.bookingId); const late = r.status==='processing' && d(r.expected) < TODAY;
+    return `<article class="card" aria-labelledby="rh-${r.id}">
+      <div class="row between" style="align-items:flex-start">
+        <div class="row">${srcLogo(r.source)}<div><h2 id="rh-${r.id}" style="font-size:0.875rem">${b?esc(b.title):'Booking'}</h2><p class="xs muted">${esc(r.source)} · ${b?esc(b.ref):''}${r.note?' · '+esc(r.note):''}</p></div></div>
+        <div style="text-align:right"><div class="bold">${inr(r.amount)}</div>${late?'<span class="tag red">Delayed</span>':r.status==='credited'?'<span class="tag teal">Received</span>':'<span class="tag">On track</span>'}</div>
+      </div>
+      ${refundSteps(r)}
+      ${r.status==='processing'?`<div class="actions" style="margin-top:12px">
+        <button class="btn btn-teal" data-act="mark-received" data-id="${r.id}">I got this refund</button>
+        ${late?`<button class="btn btn-ghost" data-act="followup" data-id="${r.id}">Draft follow-up message</button>`:''}
+      </div>`:''}
+    </article>`;}).join('')
+  : `<div class="empty card"><h2>${state.refundTab==='pending'?'No pending refunds':'No refunds received yet'}</h2><p class="muted" style="margin-top:6px">When you cancel a booking, its refund shows up here.</p></div>`}
+  </div>`;
+}
+
+function alertsHTML(){
+  const list = getAlerts();
+  const icon = {checkin:[I.flight,'ti flight'],cancel:[I.clock,'ti hotel'],refund:[I.rupee,'ti bus'],cheaper:[I.rupee,'ti train'],delay:[I.clock,'ti alertred'],resched:[I.clock,'ti hotel'],opcancel:[I.trash,'ti alertred']};
+  return `
+  <h1>Alerts</h1>
+  <p class="muted" style="margin:4px 0 16px">Things that need you, before they cost you.</p>
+  <div class="stack">
+  ${list.length ? list.map(a => `<article class="card alert-item">
+      <span class="dot ${icon[a.kind][1]}">${icon[a.kind][0]}</span>
+      <div style="flex:1"><h2 style="font-size:0.875rem">${esc(a.title)}</h2><p class="small muted" style="margin-top:4px">${esc(a.text)}</p>
+        <div class="actions" style="margin-top:10px">
+          ${a.kind==='opcancel'?`<button class="btn btn-teal" data-act="op-refund" data-id="${a.b.id}">Get full refund</button><button class="btn btn-ghost" data-act="op-rebook" data-id="${a.b.id}">Rebook free</button>`
+            :a.kind==='resched'?`<button class="btn btn-primary" data-act="ack-change" data-id="${a.b.id}">OK, new time works</button><button class="btn btn-ghost" data-open="${a.b.id}">See options</button>`
+            :a.kind==='delay'?`<button class="btn btn-primary" data-open="${a.b.id}">View booking</button>`
+            :a.kind==='refund'?`<button class="btn btn-primary" data-go="refunds">View refund</button>`:a.kind==='cheaper'?`<button class="btn btn-teal" data-open="${a.b.id}">See how to save</button>`:`<button class="btn btn-primary" data-open="${a.b.id}">View booking</button>`}
+          ${['opcancel','resched'].includes(a.kind) ? '' : `<button class="btn btn-ghost" data-dismiss="${a.id}">Dismiss</button>`}
+        </div></div>
+    </article>`).join('')
+  : `<div class="empty card"><h2>You're all caught up</h2><p class="muted" style="margin-top:6px">We'll tell you when check-in opens, a free cancellation is ending, or a refund is late.</p></div>`}
+  </div>`;
+}
+
+function addHTML(){
+  const tab = state.addTab;
+  return `
+  <h1>Add a booking</h1>
+  <p class="muted" style="margin:4px 0 16px">Pick whatever is easiest. Trayecto reads the details for you.</p>
+  <div class="tabs" role="tablist" aria-label="Ways to add a booking">
+    ${[['forward','Email','Forward email'],['sms','SMS','Paste SMS'],['upload','Upload','Upload document'],['manual','Manual','Enter manually']].map(([k,l,full]) => `<button role="tab" aria-label="${full}" id="atab-${k}" aria-controls="apanel" aria-selected="${tab===k}" tabindex="${tab===k?0:-1}" data-atab="${k}">${l}</button>`).join('')}
+  </div>
+  <div id="apanel" role="tabpanel" aria-labelledby="atab-${tab}">
+  ${tab==='forward' ? `<div class="card stack">
+      <h2>Your Trayecto address</h2>
+      <p class="small muted">Forward any booking confirmation here. It appears in your trips within a minute.</p>
+      <div class="row" style="background:var(--primary-soft);border-radius:12px;padding:8px 8px 8px 14px">
+        <span class="bold" style="flex:1;word-break:break-all">priya.k7@trips.trayecto.app</span>
+        <button class="iconbtn" data-copy="priya.k7@trips.trayecto.app" aria-label="Copy forwarding address">${I.copy}</button>
+      </div>
+      <p class="small"><strong>Tip:</strong> set a Gmail filter for emails from MakeMyTrip, Goibibo, IRCTC and others to forward automatically.</p>
+      <button class="btn btn-ghost" data-act="sim-forward">Simulate a forwarded email</button>
+      ${state.gmailConnected ? `<p class="small row" style="color:var(--secondary)">${I.check} Gmail is connected too. New bookings import on their own.</p>` : `<button class="btn btn-primary" data-act="connect-gmail-inapp">Or connect Gmail</button>`}
+    </div>`
+  : tab==='sms' ? `<form class="card stack" id="smsform" novalidate>
+      <div class="field"><label for="smstext">Paste the booking SMS</label>
+        <textarea id="smstext" aria-describedby="sms-hint sms-err" placeholder="e.g. PNR:4521873960,TRN:12015,DOJ:13-12-26,CC,NDLS-JP…"></textarea>
+        <span id="sms-hint" class="hint">Works with IRCTC, airline and bus SMS. Nothing leaves your phone in this prototype.</span>
+        <span id="sms-err" class="err" hidden></span></div>
+      <div class="actions"><button type="submit" class="btn btn-primary">Read details</button><button type="button" class="btn btn-ghost" data-act="sample-sms">Use a sample SMS</button></div>
+    </form>`
+  : tab==='upload' ? `<div class="card stack">
+      <h2>Upload a ticket or booking</h2>
+      <p class="small muted">E-ticket PDFs, booking confirmations, boarding passes or screenshots. We'll read the PNR, dates and amount for you.</p>
+      <label class="dropzone" for="docfile" id="dropzone">
+        <span class="pico" style="width:44px;height:44px">${I.ticket}</span>
+        <span class="bold">Choose a file</span>
+        <span class="xs muted">PDF, photo or screenshot · large photos are shrunk automatically</span>
+      </label>
+      <input type="file" id="docfile" accept="application/pdf,image/*,.heic,.heif" class="sr-only">
+      <p class="xs muted">You can also email documents to <strong>${FWD}</strong></p>
+      <button class="btn btn-ghost" data-act="sample-doc">Try a sample e-ticket</button>
+    </div>`
+  : manualFormHTML()}
+  </div>`;
+}
+
+function manualFormHTML(pre = {}){
+  const trips = [...new Set(state.bookings.filter(b=>b.status==='upcoming').map(b=>b.trip))];
+  const opt = (arr, sel) => arr.map(v => `<option ${v===sel?'selected':''}>${esc(v)}</option>`).join('');
+  return `<form class="card stack" id="manform" novalidate>
+    ${pre.fromSms?`<p class="small row" style="color:var(--secondary)">${I.check} We read these details from your SMS. Check and save.</p>`:''}
+    ${pre.fromDoc?`<p class="small row" style="color:var(--danger)">Some details were missing from ${esc(pre.fromDoc)}. Fill them in to save.</p>`:''}
+    ${pre.editing?`<p class="small bold">Editing this booking</p>`:''}
+    <div class="grid2">
+      <div class="field"><label for="f-type">Type</label><select id="f-type">${['flight','train','hotel','bus'].map(t=>`<option value="${t}" ${t===(pre.type||'flight')?'selected':''}>${t==='hotel'?'Hotel / Airbnb':typeLabel[t]}</option>`).join('')}</select></div>
+      <div class="field"><label for="f-src">Booked on</label><select id="f-src">${opt(Object.keys(SOURCES), pre.source||'MakeMyTrip')}</select></div>
+    </div>
+    <div class="field"><label for="f-title">Name <span class="muted">(airline + flight no., train, hotel or bus operator)</span></label>
+      <input id="f-title" value="${esc(pre.title||'')}" aria-describedby="e-title" autocomplete="off"><span id="e-title" class="err" hidden></span></div>
+    <div class="field"><label for="f-ref">PNR / booking ID</label>
+      <input id="f-ref" value="${esc(pre.ref||'')}" aria-describedby="h-ref e-ref" autocomplete="off" style="text-transform:uppercase"><span id="h-ref" class="hint">6 to 14 letters or numbers</span><span id="e-ref" class="err" hidden></span></div>
+    <div class="grid2">
+      <div class="field"><label for="f-from">From <span class="muted">(or hotel city)</span></label><input id="f-from" value="${esc(pre.from||'')}" aria-describedby="e-from" autocomplete="off"><span id="e-from" class="err" hidden></span></div>
+      <div class="field"><label for="f-to">To <span class="muted">(optional for hotels)</span></label><input id="f-to" value="${esc(pre.to||'')}" autocomplete="off"></div>
+    </div>
+    <div class="grid2">
+      <div class="field"><label for="f-date">Date</label><input id="f-date" type="date" value="${esc(pre.date||'')}" aria-describedby="e-date"><span id="e-date" class="err" hidden></span></div>
+      <div class="field"><label for="f-time">Time</label><input id="f-time" type="time" value="${esc(pre.time||'09:00')}"></div>
+    </div>
+    <div class="grid2">
+      <div class="field"><label for="f-price">Amount paid (₹) <span class="muted">(optional)</span></label><input id="f-price" inputmode="numeric" value="${esc(pre.price||'')}" aria-describedby="e-price"><span id="e-price" class="err" hidden></span></div>
+      <div class="field"><label for="f-trip">Trip (destination)</label><input id="f-trip" list="triplist" value="${esc(pre.trip||'')}" placeholder="Destination, e.g. Goa"><datalist id="triplist">${trips.map(t=>`<option value="${esc(t)}">`).join('')}</datalist></div>
+    </div>
+    <button type="submit" class="btn btn-primary">Save booking</button>
+  </form>`;
+}
+
+/* Profile order (most-used first):
+   1 You (name, mobile, email) · 2 Your Trayecto email for documents · 3 Notifications · 6 Privacy & data · 7 Help & support · 8 FAQs · 9 About · 10 Log out */
+const FWD = 'priya.k7@trips.trayecto.app';
+const SUPPORT = 'support@trayecto.app';
+const FAQS = [
+  ['How does Trayecto find my bookings?', 'Forward booking emails to your Trayecto email, paste a booking SMS, upload a PDF or screenshot, or connect Gmail. Trayecto reads the PNR, dates, amount and booking site, and groups bookings into trips by destination.'],
+  ['Is it safe to connect Gmail?', 'Connecting Gmail is optional. If you do, Trayecto only looks for emails from travel sites and airlines, and keeps the booking details, not your emails. You can disconnect and delete your data from this page at any time.'],
+  ['Can Trayecto cancel a booking for me?', 'No. Booking sites handle cancellations themselves. Trayecto asks a few questions, estimates your refund, opens the booking site for you, and then tracks the refund until it reaches you.'],
+  ['How is the refund estimate worked out?', 'From your answers (fare type, hotel policy, time left before travel) and the booking site’s usual fees. If you type the refund amount the site showed you, Trayecto uses that instead. Estimates update when the refund email arrives.'],
+  ['What does “Cheaper now” mean?', 'If a booking you can still cancel for free becomes cheaper on another site, Trayecto tells you how much you could save and walks you through rebooking first, then cancelling the old one.'],
+  ['A booking is missing. What do I do?', `Forward its confirmation email to ${FWD}, or add it from the Add tab. If it still doesn’t show up within a few minutes, contact support.`],
+];
+function profileHTML(){
+  const u = state.user;
+  const prefs = [['checkin','Web check-in reminders','When check-in opens for your flights'],['cancel','Free cancellation deadlines','72 hours before you lose a full refund'],['refund','Delayed refunds','When a refund passes its expected date'],['schedule','Schedule changes','Delays, time changes and cancellations by the airline, IRCTC or bus operator'],['cheaper','Price drop alerts','When a booking you can cancel free gets cheaper'],['daily','Trip-day summary','A morning summary on travel days']];
+  const row = (icon, label, sub, attrs) => `<button class="prow" ${attrs}><span class="pico">${icon}</span><span style="flex:1"><span class="bold">${label}</span>${sub?`<br><span class="xs muted">${sub}</span>`:''}</span><span class="chev" aria-hidden="true">›</span></button>`;
+  const tripsN = new Set(state.bookings.filter(b=>b.status!=='cancelled').map(b=>b.trip)).size;
+  return `
+  <h1 class="sr-only">Profile</h1>
+  <section class="card pcard" aria-label="Your details">
+    <div class="row" style="gap:14px">
+      <span class="avatar lg" aria-hidden="true">${esc(u.name[0])}</span>
+      <div style="flex:1;min-width:0">
+        <p style="font-size:1.05rem;font-weight:800">${esc(u.name)}</p>
+        <p class="small muted">+91 ${esc(u.mobile.replace(/(\d{5})(\d{5})/,'$1 $2'))}</p>
+        <p class="small muted" style="overflow:hidden;text-overflow:ellipsis">${esc(u.email)}</p>
+      </div>
+      <button class="btn btn-ghost" data-act="edit-profile">Edit</button>
+    </div>
+    <div class="pstats"><span><strong>${tripsN}</strong> trips</span><span><strong>${state.bookings.filter(b=>b.status!=='cancelled').length}</strong> bookings</span><span><strong>${inr(state.saved)}</strong> saved</span></div>
+  </section>
+
+  <section class="card" style="margin-top:12px;border:2px solid var(--primary)" aria-labelledby="pf-mail">
+    <h2 id="pf-mail">Your Trayecto email</h2>
+    <p class="small muted" style="margin:4px 0 10px">Send booking emails, e-tickets, PDFs or screenshots here. They show up in your trips in about a minute.</p>
+    <div class="row" style="background:var(--primary-soft);border-radius:12px;padding:8px 8px 8px 14px">
+      <span class="bold" style="flex:1;word-break:break-all">${FWD}</span>
+      <button class="iconbtn" data-copy="${FWD}" aria-label="Copy your Trayecto email">${I.copy}</button>
+    </div>
+    <p class="xs muted" style="margin-top:8px">Tip: set a Gmail filter to auto-forward emails from MakeMyTrip, IRCTC, redBus and others.</p>
+  </section>
+
+  <h2 class="psec">Notifications</h2>
+  <section class="card plist">
+    ${prefs.map(([k,l,h]) => `<div class="toggle"><div><span id="pl-${k}" class="bold small">${l}</span><br><span class="xs muted">${h}</span></div>
+      <button class="switch" role="switch" aria-checked="${state.prefs[k]}" aria-labelledby="pl-${k}" data-pref="${k}"></button></div>`).join('')}
+  </section>
+
+  <h2 class="psec">Privacy &amp; data</h2>
+  <section class="card plist">
+    ${row(I.check,'What Trayecto stores','Booking details only, never your emails','data-act="what-stored"')}
+    ${row(I.copy,'Download my data','Get a copy of your trips and refunds','data-act="download-data"')}
+    ${state.gmailConnected ? row(I.mail,'Disconnect Gmail','Stops reading new booking emails','data-act="disconnect-gmail"') : row(I.mail,'Connect Gmail (optional)','Import booking emails automatically','data-act="connect-gmail-inapp"')}
+    ${row(I.trash,'Delete my account','Removes all your trips and data','data-act="delete-account"')}
+  </section>
+
+  <h2 class="psec">Help &amp; support</h2>
+  <section class="card plist">
+    ${row(I.sms,'Chat with us','Usually replies in a few minutes','data-act="chat"')}
+    ${row(I.mail,'Email support',SUPPORT,`data-copy="${SUPPORT}"`)}
+    ${row(I.bell,'Report a problem','A booking looks wrong or is missing','data-act="report"')}
+  </section>
+
+  <h2 class="psec" id="faq-h">FAQs</h2>
+  <section class="card plist" aria-labelledby="faq-h">
+    ${FAQS.map(([q,a]) => `<details class="faq"><summary>${esc(q)}</summary><p class="small muted">${esc(a)}</p></details>`).join('')}
+  </section>
+
+  <h2 class="psec">About</h2>
+  <section class="card plist">
+    ${row(I.check,'Rate Trayecto','Tell us how we’re doing','data-act="rate"')}
+    ${row(I.fwd,'Share Trayecto with friends','Copy an invite link','data-copy="https://trayecto.app/invite/priya"')}
+    ${row(I.ticket,'Terms of use','','data-act="legal" data-doc="Terms of use"')}
+    ${row(I.check,'Privacy policy','','data-act="legal" data-doc="Privacy policy"')}
+  </section>
+
+  <button class="btn btn-ghost btn-block" data-act="logout" style="margin-top:16px;color:var(--danger)">Log out</button>
+  <p class="xs muted" style="text-align:center;margin:10px 0 4px">Trayecto v0.1 (prototype)</p>
+
+  <details class="card" style="margin-top:8px"><summary class="bold" style="min-height:44px;display:flex;align-items:center;cursor:pointer">About this prototype</summary>
+    <ul class="small muted" style="padding-left:18px">
+      <li>All bookings, PNRs, amounts, the Trayecto and support email addresses are fictional sample data. "Today" is fixed at 17 Nov 2026.</li>
+      <li>Gmail connect, email forwarding, cancellation, chat and data download are simulated.</li>
+      <li>Alert rules and refund estimates use assumed rules, listed in the code.</li>
+      <li>Refreshing resets the demo.</li>
+    </ul>
+    <button class="btn btn-ghost" data-act="restart" style="margin-top:8px">Restart from onboarding</button>
+  </details>`;
+}
+
+/* ======================= Render ======================= */
+function render(){
+  const root = $('#root');
+  if (state.view === 'onboarding') { root.innerHTML = onboardingHTML(); return; }
+  if (state.view === 'scanning') { root.innerHTML = scanningHTML(); runScan(); return; }
+  const screens = {prices:pricesHTML, spend:spendHTML, trips:tripsHTML, detail:detailHTML, refunds:refundsHTML, alerts:alertsHTML, add:addHTML, profile:profileHTML};
+  root.innerHTML = `<div class="app">
+    <main id="main"><div class="wrap">${screens[state.view]()}</div></main>
+    <nav class="bottomnav" aria-label="Main">${navHTML()}</nav>
+  </div>`;
+  wireToday();
+}
+
+/* Simulated Gmail scan: reveals sources one by one */
+function runScan(){
+  const found = [['MakeMyTrip',4],['Goibibo',2],['Cleartrip',2],['EaseMyTrip',1],['IRCTC',1],['redBus',1],['Booking.com',1]];
+  let i = 0;
+  const tick = () => {
+    const list = $('#scanlist'); if (!list) return;
+    if (i < found.length) {
+      const [s,n] = found[i++];
+      list.insertAdjacentHTML('beforeend', `<li><span class="row">${srcLogo(s)}${s}</span><span class="bold">${n} booking${n>1?'s':''}</span></li>`);
+      const pct = Math.round(i / found.length * 100);
+      $('#pbar').style.width = pct + '%';
+      $('.progress').setAttribute('aria-valuenow', pct);
+      setTimeout(tick, 420);
+    } else {
+      list.insertAdjacentHTML('beforeend', `<li><span class="bold">Organised into 6 trips</span><span class="bold" style="color:var(--secondary)">12 bookings</span></li>`);
+      const b = $('#scan-done'); b.hidden = false; b.focus();
+    }
+  };
+  setTimeout(tick, 400);
+}
+
+/* ======================= Toast + dialog ======================= */
+let toastTimer;
+function toast(msg){
+  document.querySelectorAll('.toast').forEach(t => t.remove());
+  const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role','status'); t.textContent = msg;
+  $('#device').appendChild(t);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.remove(), 3200);
+}
+let lastFocus = null;
+function openDialog({title, body, actions, wide}){
+  lastFocus = document.activeElement;
+  const s = document.createElement('div'); s.className = 'scrim'; s.id = 'scrim';
+  s.innerHTML = `<div class="dialog${wide?' wide':''}" role="dialog" aria-modal="true" aria-labelledby="dlg-h" aria-describedby="dlg-b">
+    <h2 id="dlg-h">${title}</h2><form id="dlg-f" novalidate onsubmit="return false"><div id="dlg-b" class="small" style="margin:10px 0 18px">${body}</div><p id="dlg-err" class="err" role="alert" hidden></p></form>
+    <div class="actions" style="justify-content:flex-end">${actions.map((a,i)=>`<button class="btn ${a.cls}" data-dlg="${i}">${a.label}</button>`).join('')}</div></div>`;
+  $('#device').appendChild(s);
+  const btns = [...s.querySelectorAll('button')]; btns[0].focus();
+  s.addEventListener('click', e => {
+    if (e.target === s) return closeDialog();
+    const i = e.target.closest('[data-dlg]')?.dataset.dlg; if (i == null) return;
+    const a = actions[i], vals = Object.fromEntries(new FormData(s.querySelector('#dlg-f')));
+    if (a.validate) { const err = a.validate(vals); if (err) { const el = s.querySelector('#dlg-err'); el.textContent = err; el.hidden = false; return; } }
+    closeDialog(); a.run && a.run(vals);
+  });
+  s.addEventListener('keydown', e => {
+    if (e.key === 'Escape') closeDialog();
+    if (e.key === 'Tab') { // focus trap
+      const f = [...s.querySelectorAll('button,textarea,input,select')], first = f[0], last = f[f.length-1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+  });
+}
+/* ---------- Boarding pass ----------
+   Assumptions: boarding starts 45 min and the gate closes 25 min before departure (domestic).
+   The code drawn here is a decorative pattern, not a scannable barcode. In a real build the pass
+   would come from the airline's check-in email/PDF or Wallet pass, or the user's own upload. */
+function codeSVG(seed){
+  let h = 0; for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const n = 25, cells = [];
+  const rnd = () => (h = (h * 1103515245 + 12345) >>> 0) / 4294967296;
+  const finder = (x,y) => [[x,y],[x+n-7,y],[x,y+n-7]].some(([fx,fy]) => false);
+  const inBox = (x,y,bx,by) => x>=bx && x<bx+7 && y>=by && y<by+7;
+  for (let y=0;y<n;y++) for (let x=0;x<n;x++){
+    const boxes = [[0,0],[n-7,0],[0,n-7]].find(([bx,by]) => inBox(x,y,bx,by));
+    let on;
+    if (boxes){ const [bx,by]=boxes, dx=x-bx, dy=y-by; on = dx===0||dy===0||dx===6||dy===6||(dx>=2&&dx<=4&&dy>=2&&dy<=4); }
+    else on = rnd() > .52;
+    if (on) cells.push(`<rect x="${x}" y="${y}" width="1" height="1"/>`);
+  }
+  return `<svg viewBox="-1 -1 ${n+2} ${n+2}" role="img" aria-label="Boarding pass code (sample)" shape-rendering="crispEdges"><rect x="-1" y="-1" width="${n+2}" height="${n+2}" fill="#fff"/><g fill="#2B1D14">${cells.join('')}</g></svg>`;
+}
+function bpMarkup(b){
+  const dep = d(b.start), at = m => new Date(dep - m*6e4).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',hour12:true,timeZone:'Asia/Kolkata'});
+  const [airline] = b.title.split(/\s(?=[A-Z0-9]{2}\s?\d)/);
+  const flightNo = b.title.replace(airline,'').trim();
+  const seq = String((b.ref.charCodeAt(0)*7 + b.ref.charCodeAt(1)) % 180 + 1).padStart(3,'0');
+  return `<div class="bp">
+      <div class="bp-top">
+        <div class="air"><span>${esc(airline)}</span><span>${esc(flightNo)}</span></div>
+        <div class="bp-route"><div><div class="c">${esc(b.from)}</div><div class="n">${esc(b.fromCity)}</div></div>
+          <div aria-hidden="true" style="padding-bottom:14px;transform:rotate(45deg)">${I.flight.replace('aria-hidden="true"','aria-hidden="true" width="22" height="22"')}</div>
+          <div style="text-align:right"><div class="c">${esc(b.to)}</div><div class="n">${esc(b.toCity)}</div></div></div>
+      </div>
+      <dl class="bp-grid" style="margin:0">
+        <div style="grid-column:1 / -1"><dt class="k">Passenger</dt><dd class="v" style="margin:0">PRIYA K</dd></div>
+        <div class="big"><dt class="k">Boarding</dt><dd class="v" style="margin:0">${at(45)}</dd></div>
+        <div class="big"><dt class="k">Seat</dt><dd class="v" style="margin:0">${esc(b.extra?.Seat?.split(',')[0] || 'Pick at check-in')}</dd></div>
+        <div class="big"><dt class="k">Gate</dt><dd class="v" style="margin:0">TBA</dd></div>
+        <div><dt class="k">Date</dt><dd class="v" style="margin:0">${fDate(b.start)}</dd></div>
+        <div><dt class="k">Departs</dt><dd class="v" style="margin:0">${fTime(b.start)}</dd></div>
+        <div><dt class="k">Gate closes</dt><dd class="v" style="margin:0">${at(25)}</dd></div>
+        <div><dt class="k">PNR</dt><dd class="v" style="margin:0">${esc(b.ref)}</dd></div>
+        <div><dt class="k">Seq</dt><dd class="v" style="margin:0">${seq}</dd></div>
+        <div><dt class="k">Terminal</dt><dd class="v" style="margin:0">${esc((b.extra?.Terminal||'—').split(' ')[0])}</dd></div>
+      </dl>
+      <div class="bp-tear" aria-hidden="true"></div>
+      <div class="bp-code">${codeSVG(b.ref+b.title)}<p class="xs muted" style="margin-top:8px">Turn up screen brightness at security and the gate.<br>Prototype: sample code, not scannable.</p></div>
+    </div>`;
+}
+function showBoardingPass(b){
+  if (b.bpUpload){ // user's own uploaded pass
+    const u = b.bpUpload;
+    openDialog({wide:true, title:'Boarding pass', body:
+      u.kind==='image' ? `<img class="bp-img" src="${u.url}" alt="Your uploaded boarding pass for ${esc(b.title)}">`
+      : `<div class="card row">${I.ticket}<div><p class="bold">${esc(u.name)}</p><p class="small muted">PDF saved with this booking. In the real app it opens full screen.</p></div></div>`,
+      actions:[{label:'Replace',cls:'btn-ghost',run:()=>{state.bpFor=b.id; $('#bpfile').click();}},{label:'Done',cls:'btn-primary'}]});
+    return;
+  }
+  openDialog({wide:true, title:`Boarding pass · ${esc(b.from)} → ${esc(b.to)}`, body: bpMarkup(b),
+    actions:[{label:'Upload my own pass',cls:'btn-ghost',run:()=>{state.bpFor=b.id; $('#bpfile').click();}},{label:'Done',cls:'btn-primary'}]});
+}
+function openBoarding(b){
+  if (b.checkedIn || b.bpUpload) return showBoardingPass(b);
+  const opensAt = d(b.start) - 48*36e5;
+  const open = TODAY >= opensAt;
+  openDialog({title:'No boarding pass yet',
+    body:`<p>Your boarding pass appears here after web check-in. ${open ? `Check-in is open now for ${esc(b.title)}.` : `Check-in opens on ${fDate(new Date(opensAt).toISOString().slice(0,16))}.`}</p>
+      <p class="muted" style="margin-top:8px">Already checked in on the airline's site? Upload the boarding pass PDF or screenshot.</p>`,
+    actions:[
+      {label:'Upload pass',cls:'btn-ghost',run:()=>{state.bpFor=b.id; $('#bpfile').click();}},
+      ...(open ? [{label:'I’ve checked in',cls:'btn-primary',run:()=>{b.checkedIn=true; render(); $('#live').textContent='Checked in. Boarding pass ready'; showBoardingPass(b);}}] : [{label:'OK',cls:'btn-primary'}])
+    ]});
+}
+
+/* Left side menu: slides over the left half of the screen, plain list of options with › */
+function openDrawer(){
+  lastFocus = document.activeElement;
+  const items = [['Trips','data-go="trips"'],['Price watch','data-go="prices"'],['Refunds','data-go="refunds"'],['Spending','data-go="spend"'],['Alerts','data-go="alerts"'],['Add booking','data-go="add"'],
+    ['Trayecto email',`data-copy="${FWD}"`],['Profile','data-go="profile"'],['FAQs','data-act="open-faq"'],['Help & support','data-act="chat"'],['Share Trayecto','data-copy="https://trayecto.app/invite/priya"'],['Privacy & terms','data-act="legal" data-doc="Privacy policy"']];
+  const s = document.createElement('div'); s.id = 'scrim'; s.className = 'drawer-scrim';
+  s.innerHTML = `<nav class="drawer" role="dialog" aria-modal="true" aria-label="Trayecto menu">
+      <div class="row" style="gap:8px;padding:6px 6px 14px"><span class="applogo" aria-hidden="true" style="width:32px;height:32px;box-shadow:none">${logo}</span><span class="bold">Trayecto</span></div>
+      ${items.map(([l,attrs]) => `<button class="drow" ${attrs}><span>${l}</span><span aria-hidden="true">›</span></button>`).join('')}
+      <p class="xs muted" style="margin-top:auto;padding:12px 6px 0">v0.1 (prototype)</p>
+    </nav>`;
+  $('#device').appendChild(s);
+  requestAnimationFrame(() => s.classList.add('open'));
+  s.querySelector('.drow').focus();
+  s.addEventListener('click', e => { if (e.target === s) closeDialog(); else if (e.target.closest('[data-copy],[data-act="chat"],[data-act="legal"]')) setTimeout(closeDialog, 0); });
+  s.addEventListener('keydown', e => {
+    if (e.key === 'Escape') closeDialog();
+    if (e.key === 'Tab') { const f = [...s.querySelectorAll('button')], first = f[0], last = f[f.length-1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); } }
+  });
+}
+function closeDialog(){ $('#scrim')?.remove(); lastFocus && document.body.contains(lastFocus) && lastFocus.focus(); }
+
+async function copyText(text, label){
+  try { await navigator.clipboard.writeText(text); toast((label||'Copied') + ' ✓'); }
+  catch(e){ openDialog({title:'Copy this', body:`<textarea class="field" style="width:100%;min-height:90px;border:1px solid var(--line);border-radius:12px;padding:10px" readonly aria-label="Text to copy">${esc(text)}</textarea>`, actions:[{label:'Done',cls:'btn-primary'}]}); }
+}
+
+/* ======================= Actions ======================= */
+function cancelBooking(b){
+  const full = b.freeCancelUntil && hoursUntil(b.freeCancelUntil) > 0;
+  const amt = b.refundIfCancel ?? Math.round(b.price*.6);
+  openDialog({
+    title:`Cancel ${esc(b.title)}?`,
+    body:`<p>${full?`You're inside the free cancellation window, so you should get the <strong>full ${inr(amt)}</strong> back.`:`This fare isn't fully refundable. Estimated refund: <strong>${inr(amt)}</strong> of ${inr(b.price)} after ${esc(b.source)}'s cancellation charges.`}</p>
+      <p class="muted" style="margin-top:8px">Trayecto will track the refund until it reaches your account.</p>`,
+    actions:[
+      {label:'Keep booking', cls:'btn-ghost'},
+      {label:'Yes, cancel', cls:'btn-danger', run:() => {
+        b.status = 'cancelled';
+        const exp = new Date(TODAY.getTime() + 7*864e5).toISOString().slice(0,10);
+        state.refunds.unshift({id:'r'+(++seq), bookingId:b.id, amount:amt, source:b.source, initiated:'2026-11-17', expected:exp, status:'processing'});
+        render(); toast(`Cancelled. ${inr(amt)} refund is now being tracked.`);
+      }}
+    ]
+  });
+}
+
+/* Pointer-based swipe (works with touch and mouse). Opening one card closes the others. */
+const SWIPE_W = el => el.querySelector('.swipe-actions').offsetWidth;
+function closeSwipes(except){ document.querySelectorAll('.swipe.open').forEach(w => { if (w !== except) { w.classList.remove('open'); w.querySelector('.bk').style.transform = ''; } }); }
+function openSwipe(w){ closeSwipes(w); w.classList.add('open'); w.querySelector('.bk').style.transform = `translateX(-${SWIPE_W(w)}px)`; }
+let drag = null, suppressClick = false;
+document.addEventListener('pointerdown', e => {
+  const w = e.target.closest('.swipe'); if (!w || e.target.closest('.swipe-actions')) return;
+  drag = {w, x:e.clientX, y:e.clientY, dx:0, base: w.classList.contains('open') ? -SWIPE_W(w) : 0, active:false};
+});
+document.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (!drag.active) { if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) { drag.active = true; drag.w.classList.add('dragging'); } else if (Math.abs(dy) > 10) { drag = null; return; } else return; }
+  drag.dx = dx;
+  const x = Math.max(-SWIPE_W(drag.w) - 20, Math.min(0, drag.base + dx));
+  drag.w.querySelector('.bk').style.transform = `translateX(${x}px)`;
+});
+document.addEventListener('pointerup', () => {
+  if (!drag) return;
+  const {w, active, dx, base} = drag; drag = null;
+  if (!active) return;
+  w.classList.remove('dragging'); suppressClick = true; setTimeout(() => suppressClick = false, 50);
+  (base + dx) < -SWIPE_W(w)/2 ? openSwipe(w) : (w.classList.remove('open'), w.querySelector('.bk').style.transform = '');
+});
+document.addEventListener('focusin', e => { const w = e.target.closest('.swipe'); if (e.target.closest('.swipe-actions')) openSwipe(w); else if (!w) closeSwipes(); });
+document.addEventListener('click', e => { if (suppressClick) { e.stopImmediatePropagation(); e.preventDefault(); } else if (!e.target.closest('.swipe')) closeSwipes(); }, true);
+
+function deleteBooking(b){
+  openDialog({title:`Delete ${b.type==='hotel'?esc(b.title):esc(b.from)+' → '+esc(b.to)} from Trayecto?`,
+    body:`<p>This only removes it from your Trayecto trips. <strong>It does not cancel the booking on ${esc(b.source)}.</strong></p><p class="muted" style="margin-top:8px">To get money back, use Cancel instead.</p>`,
+    actions:[{label:'Keep it',cls:'btn-ghost'},{label:'Delete',cls:'btn-danger',run:() => {
+      const idx = state.bookings.indexOf(b); state.bookings.splice(idx,1); state.view==='detail' ? go('trips') : render();
+      // Undo toast
+      document.querySelectorAll('.toast').forEach(t => t.remove());
+      const t = document.createElement('div'); t.className = 'toast row'; t.setAttribute('role','status');
+      t.innerHTML = `<span>Booking deleted</span><button class="btn-link" style="color:var(--accent);min-height:36px">Undo</button>`;
+      t.querySelector('button').onclick = () => { state.bookings.splice(idx,0,b); t.remove(); render(); };
+      $('#device').appendChild(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.remove(), 5000);
+    }}]});
+}
+
+/* ---------- Cancel flow: a few questions, then a refund estimate with a breakdown ----------
+   ESTIMATE RULES (prototype assumptions, not real airline/IRCTC/OTA policies):
+   - If the user types the refund amount the booking site showed, that amount is used as-is.
+   - Booking-site convenience fee: ₹350 per flight/hotel booking, ₹0 for IRCTC/bus, never refunded.
+   - Flight cancellation charge per passenger: Saver ₹3,000 · Flexi ₹1,000 · Not sure → Saver (worst case).
+     The charge is capped at the fare part (85%); taxes (~15%) are always refunded. Within 3h of departure: only taxes.
+   - Hotel: inside free-cancellation window → full; Non-refundable → ₹0; Partly refundable → 50%; Not sure → booking's stated amount.
+   - Train: >48h → ₹240 flat · 12–48h → 25% · 4–12h → 50% · <4h → ₹0.
+   - Bus: >24h → 10% · 12–24h → 25% · <12h → 50% charge.
+   - Refund timing: booking-site wallet → 1 day; original payment method → 7 days. */
+const CONV_FEE = b => (['IRCTC','redBus','Airbnb'].includes(b.source) ? 0 : 350);
+function radioGroup(name, legend, opts, sel){
+  return `<fieldset class="opt-group"><legend>${legend}</legend><div class="opt-row">${opts.map(([v,l]) => `<label class="radio-chip"><input type="radio" name="${name}" value="${v}" ${v===sel?'checked':''}><span>${l}</span></label>`).join('')}</div></fieldset>`;
+}
+function estimateRefund(b, v){
+  const hrs = hoursUntil(b.start), conv = CONV_FEE(b), pax = +(String(b.extra?.Passengers||'1').match(/\d+/)||[1])[0];
+  const lines = [['Amount paid', b.price]];
+  if (v.shown && +v.shown >= 0) return {refund:+v.shown, lines:[...lines, [`Refund shown by ${b.source}`, +v.shown]], basis:`the amount ${b.source} showed you`};
+  let charge = 0, basis = '';
+  if (b.type==='flight'){
+    if (hrs < 3) { charge = Math.round((b.price - conv) * .85); basis = 'less than 3 hours to departure (usually only taxes come back)'; }
+    else { // the charge can't exceed the fare part; taxes (~15%) still come back
+      const per = v.fare==='flexi' ? 1000 : 3000, farePart = Math.round((b.price - conv) * .85);
+      charge = Math.min(farePart, per * pax); basis = `${v.fare==='flexi'?'Flexi':v.fare==='saver'?'Saver':'Saver (worst case)'} fare, ${pax} passenger${pax>1?'s':''}${charge===farePart?'. The charge is higher than the fare, so only taxes come back':''}`; }
+  } else if (b.type==='hotel'){
+    const free = b.freeCancelUntil && hoursUntil(b.freeCancelUntil) > 0;
+    if (free) { charge = 0; basis = 'inside your free-cancellation window'; }
+    else if (v.policy==='nonref') { charge = b.price - conv; basis = 'non-refundable rate'; }
+    else if (hoursUntil(b.start) < 0) { // after check-in time: hotels usually charge at least the first night
+      const nights = +(b.extra?.Nights || Math.max(1, Math.round((d(b.end)-d(b.start))/864e5)));
+      charge = Math.round((b.price - conv) / nights) * (v.policy==='partial' ? Math.max(1, Math.ceil(nights/2)) : 1);
+      basis = `cancelling after the ${fTime(b.start)} check-in time. Hotels usually charge at least the first night as a no-show`; }
+    else if (v.policy==='partial') { charge = Math.round((b.price - conv) * .5); basis = 'partly refundable rate (about 50%)'; }
+    else { charge = Math.max(0, b.price - conv - (b.refundIfCancel ?? 0)); basis = 'the policy on your booking'; }
+  } else if (b.type==='train'){
+    charge = hrs > 48 ? 240 : hrs > 12 ? Math.round(b.price*.25) : hrs > 4 ? Math.round(b.price*.5) : b.price;
+    basis = `${Math.round(hrs)} hours before departure`;
+  } else {
+    charge = Math.round(b.price * (hrs > 24 ? .1 : hrs > 12 ? .25 : .5)); basis = `${Math.round(hrs)} hours before departure`;
+  }
+  if (b.type==='hotel' && b.freeCancelUntil && hoursUntil(b.freeCancelUntil) > 0) return {refund:b.price, lines:[...lines,['Cancellation charge',0]], basis};
+  const refund = Math.max(0, b.price - conv - charge);
+  return {refund, basis, lines:[...lines, ...(conv?[[`${b.source} convenience fee (not refunded)`, -conv]]:[]), ['Cancellation charge', -charge]]};
+}
+function cancelFlow(b, prev = {}){
+  const freeHotel = b.type==='hotel' && b.freeCancelUntil && hoursUntil(b.freeCancelUntil) > 0;
+  const typeQ = b.type==='flight' ? radioGroup('fare','Which fare did you book?',[['saver','Saver / Regular'],['flexi','Flexi'],['unsure','Not sure']], prev.fare||'unsure')
+    : b.type==='hotel' && !freeHotel && b.source==='Airbnb' ? radioGroup('policy','What is the listing’s cancellation policy on Airbnb?',[['partial','Flexible / Moderate'],['nonref','Strict / Non-refundable'],['unsure','Not sure']], prev.policy||(b.extra?.['Cancellation policy']==='Strict'?'nonref':'partial'))
+    : b.type==='hotel' && !freeHotel ? radioGroup('policy','What was the room’s cancellation policy?',[['nonref','Non-refundable'],['partial','Partly refundable'],['unsure','Not sure']], prev.policy||'unsure')
+    : b.type==='hotel' ? `<p class="small row" style="color:var(--secondary);margin-bottom:14px">${I.check} You're inside the free-cancellation window (until ${fDate(b.freeCancelUntil)}).</p>`
+    : `<p class="small muted" style="margin-bottom:14px">${Math.round(hoursUntil(b.start))} hours to departure. We'll use that for the estimate.</p>`;
+  const lateHotel = b.type==='hotel' && !freeHotel && hoursUntil(b.start) < 0 ? `<p class="small" style="background:var(--accent-soft);border-radius:10px;padding:10px;margin-bottom:14px">Check-in time (${fTime(b.start)}) has passed. Most hotels charge at least the first night now. Calling the hotel directly sometimes helps.</p>` : '';
+  openDialog({title:`Cancel ${b.type==='hotel'?esc(b.title):esc(b.from)+' → '+esc(b.to)}`,
+    body:`<p class="muted" style="margin-bottom:14px">A few quick questions so we can work out your refund.</p>
+      ${radioGroup('done',`Have you already cancelled it on ${esc(b.source)}?`,[['yes','Yes, already cancelled'],['no','Not yet']], prev.done)}
+      ${lateHotel}${typeQ}
+      ${radioGroup('to','Where will the refund go?',[['original','Card / UPI / bank'],['wallet',`${esc(b.source)} wallet`]], prev.to||'original')}
+      <div class="field"><label for="shown">Refund amount ${esc(b.source)} showed you <span class="muted">(optional)</span></label>
+        <input id="shown" name="shown" inputmode="numeric" placeholder="e.g. 2,950" value="${esc(prev.shown||'')}" style="min-height:48px;border:1px solid #8E7B6B;border-radius:12px;padding:10px 12px"></div>
+      <p class="hint" style="margin-top:6px">Most accurate. Leave blank and we'll estimate.</p>`,
+    actions:[{label:'Back',cls:'btn-ghost'},{label:'Calculate refund',cls:'btn-primary',
+      validate: v => !v.done ? `Tell us if you've already cancelled it on ${b.source}.` : (v.shown && !/^\d[\d,]*$/.test(v.shown.trim())) ? 'Enter the refund amount in numbers only.' : '',
+      run: v => { v.shown = (v.shown||'').replace(/,/g,'').trim(); refundResult(b, v); }}]});
+}
+function refundResult(b, v){
+  const est = estimateRefund(b, v);
+  const days = v.to==='wallet' ? 1 : 7, exp = new Date(TODAY.getTime() + days*864e5);
+  const notYet = v.done === 'no';
+  openDialog({title:`${v.shown?'Your refund':'Estimated refund'}: ${inr(est.refund)}`,
+    body:`<table class="bd" aria-label="Refund breakdown">${est.lines.map(([l,a]) => `<tr><td>${esc(l)}</td><td>${a<0?'− '+inr(-a):inr(a)}</td></tr>`).join('')}
+        <tr class="total"><td>You get back</td><td>${inr(est.refund)}</td></tr></table>
+      <p class="small muted">Based on ${esc(est.basis)}. ${v.shown?'':'This is an estimate. We’ll update it when the refund email arrives.'}</p>
+      <p class="small row" style="margin-top:10px">${I.clock}<span>Expected by <strong>${fDate(exp.toISOString().slice(0,10))}</strong> to your ${v.to==='wallet'?esc(b.source)+' wallet':'card / UPI / bank'}</span></p>
+      ${notYet?`<div class="card" style="margin-top:12px;background:var(--accent-soft);border-color:var(--accent)"><p class="small"><strong>Next:</strong> cancel it on ${esc(b.source)}. Booking sites handle cancellations themselves, so Trayecto can't cancel for you.</p>
+        <button type="button" class="btn btn-ghost" style="margin-top:8px" data-act="open-ota-cancel" data-src="${esc(b.source)}">Open ${esc(b.source)}</button></div>`:''}`,
+    actions:[{label:'Change answers',cls:'btn-ghost',run:() => cancelFlow(b, v)},
+      {label: notYet ? 'I’ve cancelled. Track refund' : 'Track this refund', cls:'btn-danger', run:() => {
+        b.status = 'cancelled'; b.cheaper = null;
+        state.refunds.unshift({id:'r'+(++seq), bookingId:b.id, amount:est.refund, source:b.source, initiated:'2026-11-17', expected:exp.toISOString().slice(0,10), status:'processing', note: v.shown ? 'Amount from '+b.source : 'Estimated'});
+        render(); toast(`Cancelled. Tracking ${inr(est.refund)} refund`);
+      }}]});
+}
+
+function parseSms(t){
+  // Lightweight parser for common Indian booking SMS formats (IRCTC, airline, bus)
+  const out = {fromSms:true};
+  const pnr = t.match(/PNR\s*[:\-#]?\s*([A-Z0-9]{6,10})/i) || t.match(/\b(?:ticket|booking)\s*(?:no|id)?\.?\s*[:\-#]?\s*([A-Z0-9]{6,14})/i);
+  if (pnr) out.ref = pnr[1].toUpperCase();
+  const trn = t.match(/TRN\s*[:\-]?\s*(\d{5})/i);
+  const flt = t.match(/\b(6E|AI|IX|QP|SG|UK)[\s\-]?(\d{2,4})\b/);
+  if (trn) { out.type='train'; out.source='IRCTC'; out.title='Train ' + trn[1]; }
+  else if (flt) { out.type='flight'; out.title=flt[1].toUpperCase()+' '+flt[2]; }
+  else if (/bus|redbus|seat\s*no/i.test(t)) { out.type='bus'; out.source='redBus'; out.title='Bus'; }
+  const rt = t.match(/\b([A-Z]{2,5})\s*-\s*([A-Z]{2,5})\b/);
+  if (rt) { out.from = rt[1]; out.to = rt[2]; }
+  const dt = t.match(/(\d{1,2})[\-\/](\d{1,2})[\-\/](\d{2,4})/);
+  if (dt) { const y = dt[3].length===2 ? '20'+dt[3] : dt[3]; out.date = `${y}-${dt[2].padStart(2,'0')}-${dt[1].padStart(2,'0')}`; }
+  const dep = t.match(/DP\s*[:\-]?\s*(\d{1,2}):(\d{2})/i) || t.match(/\b(\d{1,2}):(\d{2})\b/);
+  if (dep) out.time = dep[1].padStart(2,'0') + ':' + dep[2];
+  const fare = t.match(/(?:Fare|Rs\.?|INR|₹)\s*[:\-]?\s*([\d,]+)/i);
+  if (fare) out.price = fare[1].replace(/,/g,'');
+  return out;
+}
+
+/* Build a booking object from plain fields (used by manual save and by auto-save from SMS / documents) */
+// Common airport / station codes → city names, so trips are named by city (e.g. NDLS → New Delhi)
+const CITY = {BLR:'Bengaluru',SBC:'Bengaluru',BOM:'Mumbai',CSMT:'Mumbai',DEL:'New Delhi',NDLS:'New Delhi',MAA:'Chennai',MAS:'Chennai',COK:'Kochi',ERS:'Kochi',GOI:'Goa',GOX:'Goa',HYD:'Hyderabad',SC:'Hyderabad',CCU:'Kolkata',HWH:'Kolkata',PNQ:'Pune',PUNE:'Pune',JAI:'Jaipur',JP:'Jaipur',MYS:'Mysuru',AMD:'Ahmedabad',ADI:'Ahmedabad'};
+const cityOf = x => CITY[String(x||'').toUpperCase()] || x || '';
+function buildBooking(f){
+  const type = f.type || 'flight', time = f.time || '09:00', start = `${f.date}T${time}`;
+  const endD = new Date(d(start).getTime() + (type==='hotel' ? 2*864e5 : 2*36e5)), pad = n => String(n).padStart(2,'0');
+  const end = `${endD.getFullYear()}-${pad(endD.getMonth()+1)}-${pad(endD.getDate())}T${pad(endD.getHours())}:${pad(endD.getMinutes())}`;
+  const price = +String(f.price||'').replace(/,/g,'') || 0;
+  return {trip: f.trip || cityOf(type==='hotel' ? f.from : (f.to || f.from)), type, source:f.source || 'Manual', title:f.title || typeLabel[type],
+    from:String(f.from||'').toUpperCase().slice(0,5), to:String(f.to||'').toUpperCase().slice(0,5), fromCity:cityOf(f.from), toCity:cityOf(f.to),
+    start, end, ref:String(f.ref).toUpperCase(), price, refundIfCancel:Math.round(price*.7), freeCancelUntil:null, extra:{}, status: d(start) < TODAY ? 'completed' : 'upcoming', checkedIn:false};
+}
+/* Auto-save: no review step. Saves straight away, opens the booking, and offers Undo + Edit. */
+function autoSave(fields, label){
+  if (!fields.ref || !fields.date) { // can't save without these: fall back to the form with what we have
+    $('#apanel').innerHTML = manualFormHTML({...fields, fromDoc: label});
+    toast(`We couldn't read the ${!fields.ref ? 'PNR' : 'date'} from ${label}. Add it to save.`); return;
+  }
+  const b = {id:'b'+(++seq), ...buildBooking(fields)};
+  state.bookings.push(b); state.query = ''; state.sort = null; state.filter = b.status==='upcoming' ? 'all' : 'completed';
+  go('detail', {id:b.id});
+  document.querySelectorAll('.toast').forEach(t => t.remove());
+  const t = document.createElement('div'); t.className = 'toast row'; t.setAttribute('role','status');
+  t.innerHTML = `<span>Saved to ${esc(b.trip)}</span><button class="btn-link" style="color:var(--accent);min-height:36px">Undo</button>`;
+  t.querySelector('button').onclick = () => { state.bookings.splice(state.bookings.indexOf(b),1); t.remove(); state.addTab = 'upload'; go('add'); };
+  $('#device').appendChild(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.remove(), 6000);
+}
+
+function saveManual(form){
+  const v = id => form.querySelector('#'+id).value.trim();
+  const errs = {};
+  if (!v('f-title')) errs.title = 'Add a name, like "IndiGo 6E 204" or the hotel name.';
+  const ref = v('f-ref').toUpperCase();
+  if (!ref) errs.ref = 'PNR or booking ID is required, so you can find it later.';
+  else if (!/^[A-Z0-9]{6,14}$/.test(ref)) errs.ref = 'Use 6 to 14 letters or numbers, no spaces.';
+  if (!v('f-from')) errs.from = 'Add where you start from, or the hotel city.';
+  const date = v('f-date');
+  if (!date) errs.date = 'Pick the travel date.';
+  else if (isNaN(new Date(date))) errs.date = 'Enter a valid date.';
+  const price = v('f-price').replace(/,/g,'');
+  if (price && !/^\d+$/.test(price)) errs.price = 'Enter the amount in numbers only.';
+  // show / clear inline errors
+  ['title','ref','from','date','price'].forEach(k => {
+    const input = form.querySelector('#f-'+k), e = form.querySelector('#e-'+k);
+    if (errs[k]) { input.setAttribute('aria-invalid','true'); e.textContent = errs[k]; e.hidden = false; }
+    else { input.removeAttribute('aria-invalid'); e.hidden = true; }
+  });
+  const firstBad = Object.keys(errs)[0];
+  if (firstBad) { form.querySelector('#f-'+firstBad).focus(); $('#live').textContent = Object.keys(errs).length + ' fields need attention'; return; }
+  const fields = {type:v('f-type'), source:v('f-src'), title:v('f-title'), ref, from:v('f-from'), to:v('f-to'), date, time:v('f-time'), price, trip:v('f-trip')};
+  let b;
+  if (state.editId && byId(state.editId)) { b = byId(state.editId); const keep = {id:b.id, extra:b.extra, watch:b.watch}; Object.assign(b, buildBooking(fields), keep); state.editId = null; }
+  else { b = {id:'b'+(++seq), ...buildBooking(fields)}; state.bookings.push(b); }
+  state.query = ''; state.sort = null; state.filter = b.status==='upcoming' ? 'all' : 'completed';
+  go('detail', {id:b.id}); toast('Booking saved to ' + b.trip);
+}
+
+/* ======================= Event delegation ======================= */
+document.addEventListener('click', e => {
+  const t = e.target.closest('button,a'); if (!t) return;
+  if (t.dataset.go) { if (t.closest('#scrim')) closeDialog(); return go(t.dataset.go); }
+  if (t.dataset.open) return go('detail', {id:t.dataset.open});
+  if (t.dataset.sortopt) { state.sort = t.dataset.sortopt; closeDialog(); render(); $('.sortbtn')?.focus(); return; }
+  if (t.dataset.pf) { state.priceFilter = t.dataset.pf; render(); $(`[data-pf="${t.dataset.pf}"]`)?.focus(); return; }
+  if (t.dataset.range) { state.spendRange = t.dataset.range; render(); $(`[data-range="${t.dataset.range}"]`)?.focus(); return; }
+  if (t.dataset.city) { state.filter = 'all'; state.sort = null; state.query = t.dataset.city; go('trips'); return; }
+  if (t.dataset.filter) { state.filter = t.dataset.filter; state.query = ''; state.sort = null; render(); $(`[data-filter="${t.dataset.filter}"]`)?.focus(); return; }
+  if (t.dataset.slide) { const tr = $('#todayTrack'); tr && tr._go((state.todayIdx||0) + +t.dataset.slide); return; }
+  if (t.dataset.dot) { const tr = $('#todayTrack'); tr && tr._go(+t.dataset.dot); return; }
+  if (t.dataset.copy) return copyText(t.dataset.copy, 'Copied ' + t.dataset.copy);
+  if (t.dataset.rtab) { state.refundTab = t.dataset.rtab; render(); $(`[data-rtab="${t.dataset.rtab}"]`).focus(); return; }
+  if (t.dataset.atab) { state.addTab = t.dataset.atab; render(); $(`[data-atab="${t.dataset.atab}"]`).focus(); return; }
+  if (t.dataset.dismiss) { state.dismissed.add(t.dataset.dismiss); render(); toast('Alert dismissed'); return; }
+  if (t.dataset.pref) { const k = t.dataset.pref; state.prefs[k] = !state.prefs[k]; render(); $(`[data-pref="${k}"]`).focus(); toast(state.prefs[k]?'Turned on':'Turned off'); return; }
+  const act = t.dataset.act; if (!act) return;
+  const b = byId(state.detailId);
+  switch (act){
+    case 'connect-gmail':
+      openDialog({title:'Allow Trayecto to read booking emails?', body:'<p>Trayecto only looks for confirmations from travel sites, airlines, IRCTC and hotels. It never reads personal emails or sends mail for you.</p><p class="muted" style="margin-top:8px">Simulated: in the real app this opens Google sign-in.</p>',
+        actions:[{label:'Not now',cls:'btn-ghost'},{label:'Allow',cls:'btn-primary',run:()=>{state.gmailConnected=true; go('scanning');}}]}); break;
+    case 'connect-gmail-inapp':
+      openDialog({title:'Connect Gmail?', body:'<p>New booking confirmations will import on their own. Simulated in this prototype.</p>',
+        actions:[{label:'Cancel',cls:'btn-ghost'},{label:'Connect',cls:'btn-primary',run:()=>{state.gmailConnected=true; render(); toast('Gmail connected');}}]}); break;
+    case 'onb-forward': state.addTab='forward'; go('add'); break;
+    case 'onb-sms': state.addTab='sms'; go('add'); break;
+    case 'skip-onb': case 'finish-scan': go('trips'); break;
+    case 'filter-all': state.filter='all'; state.query=''; render(); break;
+    case 'checkin': b.checkedIn = true; render(); toast('Checked in. Boarding pass ready'); break;
+    case 'upload-bp': state.bpFor = t.dataset.id; $('#bpfile').click(); break;
+    case 'boarding': openBoarding(byId(t.dataset.id)); break;
+    case 'deal-dismiss': state.dismissedDeals.add(t.dataset.id); render(); toast('OK, keeping your booking'); break;
+    case 'rebook': {
+      const old = byId(t.dataset.id), dl = deal(old);
+      openDialog({title:`Rebook on ${esc(dl.site)} for ${inr(dl.price)}?`,
+        body:`<p>We'll book the same ${old.type==='hotel'?'room and dates':'trip'} on ${esc(dl.site)} first, then cancel your ${esc(old.source)} booking for free.</p>
+          <ul style="padding-left:18px;margin:10px 0 0">
+            <li>New price: <strong>${inr(dl.price)}</strong> (you save ${inr(dl.save)})</li>
+            <li>Refund of <strong>${inr(old.refundIfCancel)}</strong> from ${esc(old.source)}, tracked in Refunds</li>
+            <li>New booking: free cancellation until ${fDate(dl.newCancel)}</li>
+          </ul>
+          <p class="muted" style="margin-top:10px">Prototype: simulated. A real build would open ${esc(dl.site)} to pay, then cancel the old booking only after the new one is confirmed.</p>`,
+        actions:[{label:'Not now',cls:'btn-ghost'},{label:`Rebook & save ${inr(dl.save)}`,cls:'btn-teal',run:() => {
+          const nb = {...old, id:'b'+(++seq), source:dl.site, price:dl.price, refundIfCancel:dl.price, freeCancelUntil:dl.newCancel,
+            ref:(dl.site==='MakeMyTrip'?'NH70':'BK')+String(Date.now()).slice(-8), cheaper:null, extra:{...old.extra, 'Rebooked from':`${old.source} (saved ${inr(dl.save)})`}};
+          old.status = 'cancelled'; old.cheaper = null;
+          state.bookings.push(nb);
+          state.refunds.unshift({id:'r'+(++seq), bookingId:old.id, amount:old.refundIfCancel, source:old.source, initiated:'2026-11-17', expected:new Date(TODAY.getTime()+7*864e5).toISOString().slice(0,10), status:'processing', note:'Rebooked cheaper'});
+          state.saved += dl.save;
+          go('detail', {id:nb.id}); toast(`Rebooked. You saved ${inr(dl.save)}`);
+        }}]});
+      break; }
+    case 'edit-profile': {
+      const u = state.user;
+      openDialog({title:'Edit profile', body:`
+        <div class="field"><label for="pn">Full name</label><input id="pn" name="name" value="${esc(u.name)}" autocomplete="name" style="min-height:48px;border:1px solid #8E7B6B;border-radius:12px;padding:10px 12px"></div>
+        <div class="field" style="margin-top:12px"><label for="pm">Mobile number</label>
+          <div class="row" style="gap:6px"><span class="bold">+91</span><input id="pm" name="mobile" inputmode="numeric" maxlength="10" value="${esc(u.mobile)}" autocomplete="tel-national" style="flex:1;min-height:48px;border:1px solid #8E7B6B;border-radius:12px;padding:10px 12px"></div>
+          <span class="hint">We'll send a one-time code to verify a new number.</span></div>
+        <div class="field" style="margin-top:12px"><label for="pe">Email</label><input id="pe" name="email" type="email" value="${esc(u.email)}" autocomplete="email" style="min-height:48px;border:1px solid #8E7B6B;border-radius:12px;padding:10px 12px"></div>`,
+        actions:[{label:'Cancel',cls:'btn-ghost'},{label:'Save',cls:'btn-primary',
+          validate: v => !v.name.trim() ? 'Enter your name.' : !/^[6-9]\d{9}$/.test(v.mobile.trim()) ? 'Enter a 10-digit Indian mobile number.' : !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email.trim()) ? 'Enter a valid email address.' : '',
+          run: v => { const changed = v.mobile.trim() !== u.mobile; Object.assign(u, {name:v.name.trim(), mobile:v.mobile.trim(), email:v.email.trim()}); render(); toast(changed ? 'Saved. Verification code sent to +91 ' + u.mobile : 'Profile updated'); }}]});
+      break; }
+    case 'what-stored': openDialog({title:'What Trayecto stores', body:`<ul style="padding-left:18px"><li>Booking details: PNR or booking ID, dates, places, amount and booking site</li><li>Refund status and amounts</li><li>Your name, mobile number and email</li></ul><p style="margin-top:10px"><strong>Never stored:</strong> the full text of your emails, card or bank details, or passwords.</p>`, actions:[{label:'Got it',cls:'btn-primary'}]}); break;
+    case 'download-data': toast('We’ll email your data to ' + state.user.email); break;
+    case 'disconnect-gmail': openDialog({title:'Disconnect Gmail?', body:'<p>Trayecto will stop reading new booking emails. Trips already added stay in the app.</p>', actions:[{label:'Cancel',cls:'btn-ghost'},{label:'Disconnect',cls:'btn-danger',run:()=>{state.gmailConnected=false; render(); toast('Gmail disconnected');}}]}); break;
+    case 'delete-account': openDialog({title:'Delete your account?', body:'<p>This permanently removes all your trips, refunds and settings from Trayecto. Your bookings on MakeMyTrip, IRCTC and other sites are not affected.</p>', actions:[{label:'Cancel',cls:'btn-ghost'},{label:'Delete account',cls:'btn-danger',run:()=>toast('Prototype: account deletion is simulated')}]}); break;
+    case 'chat': toast('Prototype: support chat would open here'); break;
+    case 'report': openDialog({title:'Report a problem', body:`<div class="field"><label for="rp">What went wrong?</label><textarea id="rp" name="msg" placeholder="e.g. My IRCTC booking for 13 Dec is missing" style="min-height:110px;border:1px solid #8E7B6B;border-radius:12px;padding:10px 12px"></textarea></div>`,
+      actions:[{label:'Cancel',cls:'btn-ghost'},{label:'Send',cls:'btn-primary',validate:v=>!v.msg.trim()?'Tell us briefly what went wrong.':'',run:()=>toast('Thanks. We’ll reply to ' + state.user.email)}]}); break;
+    case 'rate': toast('Prototype: the app store rating screen would open here'); break;
+    case 'legal': toast(`Prototype: ${t.dataset.doc} would open here`); break;
+    case 'logout': openDialog({title:'Log out?', body:'<p>Your trips stay saved. Log back in with your mobile number.</p>', actions:[{label:'Cancel',cls:'btn-ghost'},{label:'Log out',cls:'btn-danger',run:()=>{state.view='onboarding'; render();}}]}); break;
+    case 'sort-open':
+      openDialog({title:'Sort trips', body:`<div role="list">${state._sortOpts.map(([k,l]) => `<button class="sortopt" role="listitem" data-sortopt="${k}" ${k===state._sortCur?'aria-current="true"':''}><span>${l}</span>${k===state._sortCur?I.check:''}</button>`).join('')}</div>`,
+        actions:[{label:'Close',cls:'btn-ghost'}]});
+      break;
+    case 'app-menu': openDrawer(); break;
+    case 'open-faq': closeDialog(); go('profile'); setTimeout(() => $('#faq-h')?.scrollIntoView({block:'start'}), 0); break;
+    case 'ack-change': state.acked.add(t.dataset.id); render(); toast('Got it. Reminders use the new time'); break;
+    case 'op-refund': {
+      const x = byId(t.dataset.id);
+      openDialog({title:`Get a full refund of ${inr(x.price)}?`, body:`<p>${esc(operatorName(x))} cancelled this ${x.type}, so you should get the full amount back, including the booking fee.</p><p style="margin-top:8px">You booked on <strong>${esc(x.source)}</strong>, so the refund is claimed there. We'll open ${esc(x.source)} for you and track the refund here.</p>`,
+        actions:[{label:'Not now',cls:'btn-ghost'},{label:`Open ${esc(x.source)}`,cls:'btn-teal',run:() => {
+          x.status = 'cancelled'; state.acked.add(x.id);
+          state.refunds.unshift({id:'r'+(++seq), bookingId:x.id, amount:x.price, source:x.source, initiated:'2026-11-17', expected:new Date(TODAY.getTime()+7*864e5).toISOString().slice(0,10), status:'processing', note:`Cancelled by ${operatorName(x)}`});
+          render(); toast(`Opening ${x.source}… Tracking your ${inr(x.price)} refund`); }}]});
+      break; }
+    case 'op-rebook': { const x = byId(t.dataset.id);
+      openDialog({title:'Rebook for free', body:`<p>${esc(operatorName(x))} usually offers a free move to another ${x.type} on the same route when they cancel. We'll open ${esc(x.source)} so you can pick one. The new booking will show up here automatically.</p>`,
+        actions:[{label:'Close',cls:'btn-ghost'},{label:`Open ${esc(x.source)}`,cls:'btn-primary',run:()=>toast(`Would open ${x.source} to pick a new ${x.type}`)}]});
+      break; }
+    case 'sample-doc': readDoc('IndiGo-eticket-Q9HD3T.pdf'); break;
+    case 'edit-booking': {
+      state.editId = b.id; state.addTab = 'manual'; go('add');
+      $('#apanel').innerHTML = manualFormHTML({type:b.type, source:SOURCES[b.source]?b.source:'Manual', title:b.title, ref:b.ref, from:b.fromCity||b.from, to:b.toCity||b.to, date:b.start.slice(0,10), time:b.start.slice(11,16), price:b.price, trip:b.trip, editing:true});
+      $('#f-title')?.focus(); break; }
+    case 'checkin-today': byId(t.dataset.id).checkedIn = true; render(); toast('Marked as checked in'); break;
+    case 'cancel': cancelFlow(b); break;
+    case 'cancel-flow': closeSwipes(); cancelFlow(byId(t.dataset.id)); break;
+    case 'delete': closeSwipes(); deleteBooking(byId(t.dataset.id)); break;
+    case 'delete-detail': deleteBooking(b); break;
+    case 'hide-hint': state.swipeHint = false; render(); break;
+    case 'open-ota-cancel': toast(`Would open ${t.dataset.src} to cancel`); break;
+    case 'share': {
+      const txt = `${typeLabel[b.type]}: ${b.title}\n${b.type==='hotel'?b.fromCity:`${b.fromCity} → ${b.toCity}`}\n${fDate(b.start)}, ${fTime(b.start)}\nPNR/ID: ${b.ref}${b.address?'\n'+b.address:''}`;
+      copyText(txt, 'Trip details copied'); break; }
+    case 'open-ota': e.preventDefault(); toast(`Would open this booking in ${b.source}`); break;
+    case 'mark-received': {
+      const r = state.refunds.find(x => x.id === t.dataset.id); r.status='credited'; r.credited='2026-11-17';
+      render(); toast(`${inr(r.amount)} marked as received`); break; }
+    case 'followup': {
+      const r = state.refunds.find(x => x.id === t.dataset.id), bk = byId(r.bookingId);
+      const msg = `Hi ${r.source} team,\n\nI cancelled booking ${bk.ref} (${bk.title}). A refund of ${inr(r.amount)} was started on ${fDateY(r.initiated)} and was expected by ${fDateY(r.expected)}, but I haven't received it yet. Please share the refund status and reference number.\n\nThanks,\nPriya`;
+      openDialog({title:'Follow-up message', body:`<label for="fu" class="sr-only">Message</label><textarea id="fu" readonly style="width:100%;min-height:180px;border:1px solid var(--line);border-radius:12px;padding:10px;font:inherit">${esc(msg)}</textarea>`,
+        actions:[{label:'Close',cls:'btn-ghost'},{label:'Copy message',cls:'btn-primary',run:()=>copyText(msg,'Message copied')}]}); break; }
+    case 'sim-forward': {
+      const nb = {id:'b'+(++seq), trip:'Kochi', type:'flight', source:'MakeMyTrip', title:'IndiGo 6E 6713', from:'BLR', to:'COK', fromCity:'Bengaluru', toCity:'Kochi', start:'2027-01-09T10:40', end:'2027-01-09T11:50', ref:'M4TRK8', price:3480, refundIfCancel:2100, freeCancelUntil:null, extra:{'Passengers':'1 adult'}, status:'upcoming', checkedIn:false};
+      state.bookings.push(nb); state.filter='all'; state.query='';
+      toast('New email read: IndiGo BLR → COK added'); go('detail',{id:nb.id}); break; }
+    case 'sample-sms': $('#smstext').value = 'PNR:4521873961,TRN:12016,DOJ:16-12-26,CC,JP-NDLS,DP:17:45,Boarding at JP. Fare:1,180. -IRCTC'; $('#smstext').focus(); break;
+    case 'restart': state.view='onboarding'; render(); break;
+  }
+});
+
+document.addEventListener('submit', e => {
+  e.preventDefault();
+  if (e.target.id === 'smsform') {
+    const txt = $('#smstext').value.trim(), err = $('#sms-err');
+    if (!txt) { err.textContent = 'Paste an SMS first.'; err.hidden = false; $('#smstext').setAttribute('aria-invalid','true'); $('#smstext').focus(); return; }
+    const p = parseSms(txt);
+    if (!p.ref) { err.textContent = "We couldn't find a PNR or ticket number. Try another SMS or enter it manually."; err.hidden = false; $('#smstext').setAttribute('aria-invalid','true'); $('#smstext').focus(); return; }
+    autoSave(p, 'your SMS');
+  }
+  if (e.target.id === 'manform') saveManual(e.target);
+});
+
+// Live search (re-render results only, keep focus in the input)
+/* Simulated document reading (a real build would OCR / parse the PDF). Prefills the manual form. */
+function readDoc(name){
+  $('#apanel').innerHTML = `<div class="card stack" aria-busy="true"><h2>Reading ${esc(name)}…</h2><div class="progress"><span id="docbar"></span></div><p class="small muted">Looking for PNR, dates, places and amount</p></div>`;
+  $('#live').textContent = 'Reading document';
+  setTimeout(() => { const bar = $('#docbar'); if (bar) bar.style.width = '100%'; }, 50);
+  setTimeout(() => {
+    autoSave({type:'flight', source:'Cleartrip', title:'IndiGo 6E 2341', ref:'Q9HD3T', from:'BLR', to:'COK', date:'2026-12-20', time:'14:35', price:'4210', trip:'Kochi'}, name);
+  }, 1200);
+}
+document.addEventListener('dragover', e => { const z = e.target.closest?.('#dropzone'); if (z) { e.preventDefault(); z.classList.add('over'); } });
+document.addEventListener('dragleave', e => { e.target.closest?.('#dropzone')?.classList.remove('over'); });
+document.addEventListener('drop', e => { const z = e.target.closest?.('#dropzone'); if (!z) return; e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) readDoc(f.name); });
+
+document.addEventListener('change', e => {
+  if (e.target.id === 'docfile' && e.target.files[0]) { const f = e.target.files[0];
+    // Images are compressed on the phone before upload, so photo size never blocks the user.
+    // PDFs up to 25 MB upload as-is; bigger PDFs are compressed first (prototype: simulated).
+    const mb = f.size / 1048576, isImg = f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name);
+    if (isImg && mb > 2) toast(`Shrinking your photo (${mb.toFixed(1)} MB) for a faster upload`);
+    else if (!isImg && mb > 25) toast(`Large PDF (${mb.toFixed(0)} MB). Compressing it first`);
+    readDoc(f.name); return; }
+  if (e.target.id === 'sort') { state.sort = e.target.value; render(); $('#sort')?.focus(); return; }
+  if (e.target.id !== 'bpfile' || !e.target.files[0]) return;
+  const f = e.target.files[0], b = byId(state.bpFor); e.target.value = '';
+  if (!b) return;
+  b.bpUpload = {name:f.name, url:URL.createObjectURL(f), kind:f.type.startsWith('image/') ? 'image' : 'pdf'};
+  render(); $('#live').textContent='Boarding pass saved'; showBoardingPass(b);
+});
+
+document.addEventListener('input', e => {
+  if (e.target.id !== 'q') return;
+  state.query = e.target.value;
+  const pos = e.target.selectionStart;
+  render();
+  const q = $('#q'); q.focus(); q.setSelectionRange(pos,pos);
+});
+
+// Arrow-key navigation inside tablists (WAI-ARIA tabs pattern)
+document.addEventListener('keydown', e => {
+  const tab = e.target.closest('[role="tab"]'); if (!tab || !['ArrowLeft','ArrowRight'].includes(e.key)) return;
+  const tabs = [...tab.parentElement.querySelectorAll('[role="tab"]')];
+  const next = tabs[(tabs.indexOf(tab) + (e.key==='ArrowRight'?1:-1) + tabs.length) % tabs.length];
+  next.click();
+});
+
+// Hash routing for main screens
+function fromHash(){ const h = location.hash.slice(1); if (ROUTES.includes(h)) { state.view = h; } }
+window.addEventListener('hashchange', () => { fromHash(); render(); });
+fromHash();
+render();
+</script>
+<script>
+/* iPhone 16 Pro style frame, slightly wider (430 x 874), shrunk to fit the window. */
+(function(){
+  var d=document.getElementById('device'), q=matchMedia('(min-width:600px), (hover:hover) and (pointer:fine)');
+  function fit(){ d.style.zoom = q.matches ? Math.min(1,(innerHeight-74)/896,(innerWidth-16)/452) : ''; }
+  addEventListener('resize',fit); fit();
+})();
+</script>
+</body>
+</html>
